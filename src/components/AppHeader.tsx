@@ -1,0 +1,23 @@
+import Link from "next/link";
+
+const NAV_ITEMS = [
+  { href: "/", label: "Overview" },
+  { href: "/security/", label: "Security, privacy and release information" },
+] as const;
+
+export function AppHeader() {
+  return (
+    <header className="app-header">
+      <span className="app-name">Household Finance</span>
+      <nav aria-label="Main">
+        <ul className="nav-list">
+          {NAV_ITEMS.map((item) => (
+            <li key={item.href}>
+              <Link href={item.href}>{item.label}</Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </header>
+  );
+}

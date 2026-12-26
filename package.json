@@ -1,0 +1,44 @@
+{
+  "name": "household-finance",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Private offline household financial planning system. Starts empty; no sample financial data.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node scripts/next.mjs dev",
+    "build": "node scripts/next.mjs build && node scripts/apply-csp.mjs && node scripts/check-offline.mjs && node scripts/fingerprint.mjs",
+    "serve:out": "node scripts/serve-out.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "test:coverage": "vitest run --coverage",
+    "test:e2e": "playwright test",
+    "deps:inventory": "node scripts/dependency-inventory.mjs",
+    "verify": "npm run typecheck && npm run lint && npm run test && npm run test:tz && npm run build && npm run test:e2e",
+    "tauri": "tauri",
+    "test:tz": "node scripts/test-timezones.mjs"
+  },
+  "dependencies": {
+    "next": "16.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.66.1",
+    "@tauri-apps/cli": "2.13.1",
+    "@types/node": "24.19.5",
+    "@types/react": "19.3.4",
+    "@types/react-dom": "19.3.0",
+    "@vitest/coverage-v8": "5.1.2",
+    "eslint": "10.17.0",
+    "eslint-config-next": "16.5.3",
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.77.0",
+    "vitest": "5.1.2"
+  }
+}
