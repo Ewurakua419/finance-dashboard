@@ -16,6 +16,11 @@ const nextConfig: NextConfig = {
   reactStrictMode: true,
   productionBrowserSourceMaps: false,
   devIndicators: false,
+  // Reproducible builds: Next.js otherwise uses a random build ID, so the same
+  // source would produce a different fingerprint each time and an exact-build
+  // check (§3.2, §17.2) could never be repeated. The app is served offline from
+  // local files, so there is no cache to bust.
+  generateBuildId: () => `hf-${pkg.version}`,
   env: {
     NEXT_PUBLIC_APP_VERSION: pkg.version,
   },

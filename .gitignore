@@ -26,3 +26,6 @@ real-data/
 .env*
 .DS_Store
 node_modules
+
+# Synthetic workspace fixtures (format-compatibility tests) are the only .hfw files allowed
+!tests/fixtures/*.hfw

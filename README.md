@@ -3,11 +3,11 @@
 A private, offline household financial planning app for Windows 11. It is built to the *Personal Financial Planning System — Product Requirements Specification v1.0*.
 
 - **Offline only.** No internet access, cloud, bank connection, telemetry or login.
-- **Encrypted.** Your data will live in one encrypted workspace file that you choose. *(Phase 1)*
+- **Encrypted.** Your data lives in one encrypted workspace file (`.hfw`) that you choose: AES-256-GCM, with a key derived from your passphrase. The app locks itself after 10 minutes of inactivity (adjustable).
 - **Starts empty.** No sample accounts, transactions or balances are included.
 - **Nothing to install for the owner.** It's a self-contained Windows app using the WebView2 engine built into Windows 11.
 
-> **Status: TEST BUILD, Phase 0 (foundations).** Use made-up data only. Security release gates have not been run on Windows 11 yet. See `docs/phase-0-report.md`.
+> **Status: TEST BUILD, Phase 1 (encrypted workspace).** Use made-up data only. Security release gates have not been run on Windows 11 yet, and there are no financial features yet. See `docs/phase-1-report.md`.
 
 ## For developers
 
@@ -23,6 +23,7 @@ npm run verify          # typecheck → lint → unit tests → time-zone tests 
 | Script | What it does |
 |---|---|
 | `npm run build` | Static export to `out/`, then strict CSP, offline check and build fingerprint |
+| `npm run build:repro` | Build twice and fail unless both fingerprints match (release evidence) |
 | `npm test` | Unit tests (Vitest) |
 | `npm run test:coverage` | Unit tests with coverage thresholds |
 | `npm run test:tz` | Unit tests in four time zones (UTC−11 to UTC+14) |
@@ -39,10 +40,11 @@ Build evidence is written to `artifacts/`: `build-manifest.json`, `SHA256SUMS` a
 - `docs/security/dependency-inventory.md`: pinned dependencies, licences and audit result
 - `docs/windows-validation.md`: Windows 11 Edge and Chrome release checklist
 - `docs/phase-0-report.md`: what Phase 0 delivers, the evidence, and what is not done yet
+- `docs/phase-1-report.md`: the encrypted workspace: what it delivers, the evidence, and the limits
 
 ## Rules for contributors
 
-- Never commit real statements, workspaces, screenshots or personal figures. Tests use `tests/synthetic` only.
+- Never commit real statements, workspaces, screenshots or personal figures. Tests use `tests/synthetic` only. The only `.hfw` files allowed are the synthetic fixtures in `tests/fixtures`.
 - Money is integer minor units (`src/lib/money`). Never use floats for amounts.
 - Dates are `LocalDate` strings (`src/lib/dates`). Never use `Date` for transaction or statement dates.
 - No network calls, browser storage, inline styles, `eval` or raw HTML. Lint and the CSP enforce this.

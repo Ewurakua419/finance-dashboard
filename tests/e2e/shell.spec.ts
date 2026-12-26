@@ -44,8 +44,9 @@ test.describe("empty start and release status", () => {
 
     await expect(page.getByRole("heading", { level: 1, name: "Overview" })).toBeVisible();
     await expect(page.locator(".purpose-note")).toBeVisible();
-    await expect(page.getByTestId("empty-state")).toContainText("Your workspace is empty");
+    await expect(page.getByTestId("empty-state")).toContainText("No workspace is open");
     await expect(page.getByTestId("empty-state")).toContainText("no example accounts");
+    await expect(page.getByTestId("save-status")).toContainText("No workspace open");
 
     const notice = page.getByTestId("test-only-notice");
     await expect(notice).toBeVisible();

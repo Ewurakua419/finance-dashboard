@@ -40,6 +40,17 @@ describe("content security policy configuration", () => {
   });
 });
 
+describe("reproducible build (exact-build fingerprint, §3.2)", () => {
+  it("uses a deterministic Next.js build ID derived from the app version", async () => {
+    const { default: config } = await import("../../next.config");
+    const pkg = JSON.parse(read("package.json")) as { version: string };
+    expect(config.generateBuildId).toBeTypeOf("function");
+    const first = await config.generateBuildId?.();
+    expect(first).toBe(`hf-${pkg.version}`);
+    expect(await config.generateBuildId?.()).toBe(first);
+  });
+});
+
 describe("Tauri shell hardening", () => {
   const conf = JSON.parse(read("src-tauri/tauri.conf.json")) as {
     app: { withGlobalTauri: boolean; windows: Array<{ devtools?: boolean }> };

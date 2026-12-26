@@ -19,11 +19,11 @@ export interface ReleaseInfo {
 
 export const RELEASE: ReleaseInfo = {
   version: process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0-dev",
-  phase: "Phase 0 — foundations",
+  phase: "Phase 1 — encrypted workspace",
   status: "TEST_ONLY",
   blockingReasons: [
-    "Saving and opening an encrypted workspace is not built yet (Phase 1).",
     "The security release gates S-01 to S-08 have not been run on Windows 11 Edge and Chrome.",
+    "Saving and opening have been tested with simulated files only, not yet with the real Windows file dialogs.",
     "No financial features are available yet.",
   ],
 };

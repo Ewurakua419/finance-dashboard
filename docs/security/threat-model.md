@@ -1,6 +1,6 @@
 # Threat model and data inventory
 
-**Status:** living document, Phase 0 baseline (26/12/2026). Update it in every phase and review it at every release (PRD §3.2, S-01).
+**Status:** living document, updated for Phase 1 (encrypted workspace), 26/12/2026. Update it in every phase and review it at every release (PRD §3.2, S-01).
 **Scope:** the Household Finance desktop app (Next.js static export hosted in a Tauri/WebView2 shell on Windows 11) and its developer build pipeline.
 
 This model adapts the **OWASP Top 10:2025** and relevant **OWASP ASVS** controls to a private, offline, single-household app, as the PRD asks (§3.2). It is not a claim of ASVS compliance or independent certification.
@@ -29,7 +29,8 @@ This model adapts the **OWASP Top 10:2025** and relevant **OWASP ASVS** controls
              │  CSP: default-src 'none'; no network; no inline code except hashed bootstrap
              │
              ├─► Local files the owner picks (statements, workspace, exports)   ◄── untrusted input
-             └─► (Phase 1+) narrowly scoped native save/open permissions
+             └─► Phase 1: browser file pickers only (File System Access API, or a download
+                 plus file input). Still no native permissions; see architecture D13
 
  Developer machine ──► npm / crates.io registries ──► build ──► out/ + fingerprint ──► Windows validation
 ```
@@ -44,13 +45,13 @@ Trust boundaries:
 
 ## 3. OWASP Top 10:2025 mapped to this app
 
-Status key: ✅ done and tested in Phase 0 · 🟡 partly done · ⏳ planned (phase shown) · ➖ not applicable, with the reason.
+Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly done · ⏳ planned (phase shown) · ➖ not applicable, with the reason.
 
 ### A01:2025 Broken Access Control (includes SSRF)
 | Threat here | Control | Status |
 |---|---|---|
-| Someone at the computer opens the app and sees data | No data shown before unlock; encrypted workspace; inactivity lock (§3.4) | ⏳ Phase 1 |
-| Web content gains native file access beyond what is needed | Tauri capability grants **no** permissions in Phase 0; later grants scoped to dialogs the owner opens | ✅ tested (`security-config.test.ts`) |
+| Someone at the computer opens the app and sees data | Nothing to see until a workspace is created or unlocked; the workspace is encrypted at rest; manual **Lock** and inactivity auto-lock (default 10 min, 1–120) remove the decrypted document and key from the session; the lock screen replaces every page | ✅ Phase 1 (`controller.test.ts` locking, e2e lock/auto-lock) |
+| Web content gains native file access beyond what is needed | Tauri capability still grants **no** permissions. File access only through pickers the owner opens; the app can write only to the file the owner chose, and asks again if permission lapses | ✅ tested (`security-config.test.ts`, `browser-gateway.test.ts`) |
 | App sends data to a remote host (SSRF/exfiltration) | CSP `connect-src 'self'`, `default-src 'none'`; lint bans `fetch`/XHR/WebSocket/`sendBeacon` in app code | ✅ tested (e2e: external fetch and image blocked) |
 
 ### A02:2025 Security Misconfiguration
@@ -75,10 +76,13 @@ Status key: ✅ done and tested in Phase 0 · 🟡 partly done · ⏳ planned (p
 ### A04:2025 Cryptographic Failures
 | Threat here | Control | Status |
 |---|---|---|
-| Workspace readable if the file is copied | AES-256-GCM authenticated encryption; PBKDF2-SHA256, 600,000 iterations (compatible with the PRD's prior format); unique random salt and nonce on every save | ⏳ Phase 1 |
+| Workspace readable if the file is copied | AES-256-GCM; PBKDF2-SHA256 with 600,000 iterations → non-extractable HKDF master key → fresh per-save key (new 32-byte HKDF salt) and fresh 12-byte nonce on every save (architecture D10–D11) | ✅ Phase 1 (`workspace-cipher.test.ts`, including a real 600,000-iteration round trip) |
+| Attacker lowers the work factor or flips flags in the header | Whole header authenticated as GCM additional data; opening refuses < 600,000 or > 10,000,000 iterations and unknown algorithm ids or flags | ✅ Phase 1 |
+| Key bytes readable by script | WebCrypto `extractable: false`; PBKDF2 output wiped after import | ✅ Phase 1 (tested) |
+| Compatibility with the PRD's prior workspace format | Format v1 is this app's own. **Prior-format compatibility can't be verified without that format's specification or a sample file**; owner to supply a synthetic sample if needed | ⚠️ open |
 | Plaintext left in browser storage | Lint bans `localStorage`/`sessionStorage`/`indexedDB`; e2e asserts storage and cookies stay empty | ✅ tested |
 | Weak randomness | IDs use `crypto.randomUUID`; lint bans `Math.random` in app code | ✅ |
-| Tampered or truncated workspace accepted | GCM tag verification; size limits; refuse without overwriting the original | ⏳ Phase 1 |
+| Tampered or truncated workspace accepted | GCM tag verification; 256 MiB file limit; 512 MiB decompression limit (zip-bomb test); refused with a plain message, current workspace untouched | ✅ Phase 1 (unit + e2e damaged-file tests) |
 
 ### A05:2025 Injection
 | Threat here | Control | Status |
@@ -99,29 +103,32 @@ Status key: ✅ done and tested in Phase 0 · 🟡 partly done · ⏳ planned (p
 ### A07:2025 Authentication Failures
 | Threat here | Control | Status |
 |---|---|---|
-| Guessable passphrase | Passphrase-strength guidance at first save; slow key derivation | ⏳ Phase 1 |
-| Passphrase persisted | Never stored; only a derived key in memory while unlocked | ⏳ Phase 1 |
-| Session left open | Configurable inactivity lock; privacy screen is not treated as authentication | ⏳ Phase 1 |
+| Guessable passphrase | Set when the workspace is created: 12+ characters, strength meter, refusal of common passwords, repeats, sequences and keyboard runs, estimated ≥ 40 bits; slow key derivation | ✅ Phase 1 (`strength.test.ts`, e2e) |
+| Brute force of a stolen file | 600,000 PBKDF2 iterations per guess, per file salt; no online oracle | ✅ by design |
+| Passphrase persisted | Never stored; fields use `autocomplete="off"`; only a non-extractable key in memory while unlocked, discarded on lock and close | ✅ Phase 1 (e2e: storage and cookies empty after use) |
+| Session left open | Configurable inactivity lock, never mid-save; unlock needs the passphrase; wrong passphrase leaves it locked | ✅ Phase 1 |
 | ➖ Online login, password reset, MFA | No accounts or server, so nothing to attack remotely | ➖ |
 
 ### A08:2025 Software or Data Integrity Failures
 | Threat here | Control | Status |
 |---|---|---|
-| Interrupted save corrupts the only copy | Write to a new file, read back exact bytes, verify, then switch; keep versioned backups | ⏳ Phase 1 |
-| Untrusted workspace or backup file | Authenticated decryption, then strict schema validation of every record (`fromRecord`, `parseId`, `parseIsoDate` validators exist now) | 🟡 validators done |
+| Interrupted save corrupts the only copy | Encrypt→decrypt self-check before writing; Chromium writes to a swap file and replaces the target only on completion; read back exact bytes; refuse to overwrite a file changed by another program (architecture D12) | ✅ Phase 1 (fault-injection unit + e2e) · native Windows evidence pending |
+| Only one copy exists | **Save a backup copy** writes a second encrypted file without changing the main one. Automatic rotating backups need folder access, which a single-file picker doesn't give; to be revisited with the Tauri file plugins if Windows testing calls for them | 🟡 manual backup done |
+| Untrusted workspace or backup file | Authenticated decryption, then a strict validator: unknown keys refused, every field checked, values copied into fresh objects; newer data versions refused; older ones migrated, audited and saved to a **new** file | ✅ Phase 1 (`workspace.test.ts`, `controller.migration.test.ts`, committed v1 fixture) |
 | Unreviewed update | Manual updates from reviewed files; fingerprint comparison; no auto-update service | ✅ by design (no updater) |
 
 ### A09:2025 Logging and Alerting Failures
 | Threat here | Control | Status |
 |---|---|---|
 | Financial data or secrets in logs | `no-console` lint rule in app code; no telemetry; error screens show no stack traces or data | ✅ |
-| Owner unaware of security-relevant events | Local audit trail for imports, restores, exports and rule changes (Appendix A) | ⏳ Phases 1–2 |
+| Owner unaware of security-relevant events | Encrypted local audit trail inside the workspace: created, renamed, settings changed, passphrase changed, saved, copy saved, migrated. Imports, exports and rule changes join it in their phases | 🟡 Phase 1 events done |
 
 ### A10:2025 Mishandling of Exceptional Conditions
 | Threat here | Control | Status |
 |---|---|---|
 | Crash shows internals or data | `global-error.tsx` shows a plain message only | ✅ |
-| Failure that claims success (e.g. "Saved" after a failed write) | Save status driven only by verified read-back (§3.4) | ⏳ Phase 1 |
+| Failure that claims success (e.g. "Saved" after a failed write) | "Saved" only after self-check and byte-for-byte read-back; a download is "not yet confirmed" until reopened and its SHA-256 matches; cancel, permission, disk-full, file-missing, file-changed, file-in-use and mismatch each have a plain message and keep the unsaved changes | ✅ Phase 1 (unit + e2e fault injection) |
+| Closing the app loses unsaved work | Browser/WebView "leave page?" warning while changes are unsaved; locked workspaces keep unsaved changes encrypted in memory | ✅ Chromium · Tauri behaviour to confirm on Windows |
 | Partial import commits half a file | Imports are transactional; a bad file never blocks other files | ⏳ Phase 2 |
 | Invalid values accepted silently | Typed errors for bad amounts, dates, currencies and IDs; precision loss refused unless rounding is explicit | ✅ tested |
 
@@ -131,14 +138,16 @@ Status key: ✅ done and tested in Phase 0 · 🟡 partly done · ⏳ planned (p
 - Decrypted data sits in process memory while the app is unlocked.
 - Exports and printed reports are outside the encryption boundary.
 - A forgotten passphrase cannot be recovered.
-- If the workspace is saved in a cloud-synced folder (OneDrive, iCloud), the encrypted file is synced. The app will warn when a path looks sync-managed (Phase 1).
+- If the workspace is saved in a cloud-synced folder (OneDrive, iCloud), the encrypted file is synced. A web view can't see the folder path, so the app can't detect this; the security page explains it instead. If the Tauri file plugins are added (architecture D13), path-based detection becomes possible.
+- While unlocked, the decrypted workspace and the master key are in memory. Lock and auto-lock drop them, but JavaScript can't guarantee the memory is overwritten immediately.
 
 ## 5. Evidence and where it lives
 
 | Evidence | Location |
 |---|---|
-| Unit tests (money, dates, IDs, release, config, synthetic data) | `src/**/*.test.ts`, `tests/unit`, `tests/synthetic` |
-| Browser tests (CSP enforcement, offline, storage, accessibility) | `tests/e2e/shell.spec.ts` |
+| Unit tests (money, dates, IDs, release, config, synthetic data, crypto, passphrase, workspace, storage, session) | `src/**/*.test.ts`, `tests/unit`, `tests/synthetic` |
+| Format-compatibility fixture | `tests/fixtures/workspace-v1.hfw`, `tests/unit/workspace-fixture.test.ts` |
+| Browser tests (CSP enforcement, offline, storage, accessibility, workspace create/save/open/lock) | `tests/e2e/shell.spec.ts`, `tests/e2e/workspace.spec.ts` |
 | Offline static scan | `artifacts/offline-check.json` (each build) |
 | Build fingerprint | `artifacts/build-manifest.json`, `artifacts/SHA256SUMS` |
 | Dependency inventory and audit | `docs/security/dependency-inventory.md` |

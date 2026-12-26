@@ -173,3 +173,172 @@ h1 {
     margin-bottom: 0.5rem;
   }
 }
+
+/* ── Workspace bar ─────────────────────────────────────────────── */
+.workspace-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  padding: 0.5rem 1.5rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.workspace-bar .form-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.save-status {
+  margin: 0;
+  font-weight: 600;
+  padding: 0.25rem 0.75rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  max-width: 100%;
+}
+
+.status-icon {
+  display: inline-block;
+  min-width: 1em;
+  text-align: center;
+}
+
+.tone-ok { background: #e7f4ea; border-color: #2e7d32; color: #1b4d1f; }
+.tone-warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+.tone-error { background: #fdecea; border-color: #b3261e; color: #6b1410; }
+.tone-busy { background: #e8f0fb; border-color: var(--accent); color: #12325c; }
+.tone-neutral { background: var(--bg); color: var(--muted); }
+
+.button-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.button:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.button-secondary {
+  background: var(--surface);
+  color: var(--accent);
+}
+
+/* ── Dialogs and forms ─────────────────────────────────────────── */
+.dialog {
+  width: min(36rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 1.25rem 1.5rem;
+  color: var(--text);
+  background: var(--surface);
+}
+
+.dialog::backdrop {
+  background: rgb(0 0 0 / 0.45);
+}
+
+.dialog-title {
+  margin-top: 0;
+  font-size: 1.25rem;
+}
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9rem;
+}
+
+.inline-form {
+  margin-top: 1rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.field label {
+  font-weight: 600;
+}
+
+.field input {
+  font: inherit;
+  padding: 0.5rem 0.6rem;
+  border: 1px solid #8a8a83;
+  border-radius: 6px;
+  max-width: 28rem;
+}
+
+.field-note {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+.form-error {
+  margin: 0;
+  color: #8c1d18;
+  font-weight: 600;
+}
+
+.form-error::before {
+  content: "✕ ";
+}
+
+.checkbox {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.callout {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  padding: 0.75rem;
+  background: var(--warn-bg);
+  border: 1px solid var(--warn-border);
+  border-radius: var(--radius);
+  color: var(--warn-text);
+}
+
+.callout input {
+  margin-top: 0.3rem;
+}
+
+/* ── Passphrase strength ───────────────────────────────────────── */
+.strength-row {
+  display: flex;
+  gap: 0.75rem;
+  align-items: center;
+}
+
+.strength-meter {
+  width: 10rem;
+  height: 0.9rem;
+}
+
+.strength-label {
+  font-weight: 600;
+}
+
+.strength-problems {
+  margin: 0.25rem 0 0;
+  padding-left: 1.25rem;
+  color: #8c1d18;
+}
+
+/* ── Lock screen ───────────────────────────────────────────────── */
+.lock-screen {
+  max-width: 36rem;
+  margin: 2rem auto;
+}

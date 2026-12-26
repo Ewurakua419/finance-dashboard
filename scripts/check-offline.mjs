@@ -45,6 +45,13 @@ let filesScanned = 0;
 
 for await (const file of walk(OUT)) {
   const name = relative(OUT, file);
+  // Next.js never emits names with spaces. "index 2.html" or "_next 2/" are
+  // copies made by a sync service (e.g. iCloud Drive) and must never be
+  // fingerprinted or shipped.
+  if (/\s/.test(name)) {
+    failures.push({ file: name, issue: "unexpected file (sync-service duplicate?): delete out/ and rebuild" });
+    continue;
+  }
   if (name.endsWith(".map")) {
     failures.push({ file: name, issue: "source map shipped in build" });
     continue;
