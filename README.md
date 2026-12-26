@@ -14,7 +14,7 @@ A private, offline household financial planning app for Windows 11. It is built 
 Requirements: Node.js 24 (see `.nvmrc`). Building the Windows app also needs Rust and the MSVC build tools on Windows (`docs/windows-validation.md`).
 
 ```bash
-npm ci                  # install exact pinned dependencies (install scripts disabled)
+npm run setup           # npm ci (exact pinned dependencies, install scripts disabled), then keep node_modules out of iCloud
 npx playwright install chromium   # once, for browser tests
 npm run dev             # dev server at http://localhost:3000 (CSP is applied to builds, not dev)
 npm run verify          # typecheck → lint → unit tests → time-zone tests → build → browser tests
@@ -22,6 +22,7 @@ npm run verify          # typecheck → lint → unit tests → time-zone tests 
 
 | Script | What it does |
 |---|---|
+| `npm run setup` | Install dependencies. If the project is in iCloud Drive, keeps `node_modules` in `node_modules.nosync` (not synced) behind a link |
 | `npm run build` | Static export to `out/`, then strict CSP, offline check and build fingerprint |
 | `npm run build:repro` | Build twice and fail unless both fingerprints match (release evidence) |
 | `npm test` | Unit tests (Vitest) |

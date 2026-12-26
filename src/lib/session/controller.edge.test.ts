@@ -312,7 +312,8 @@ describe("auto-lock while busy", () => {
     pick.resolve({ name: "slow.hfw" });
     expect(await saving).toEqual({ ok: true });
     await clock.advance(1_000);
-    expect(snap()).toMatchObject({ kind: "locked", reason: "inactivity", hasUnsavedChanges: false });
+    // Locking encrypts in the background; wait for it rather than a fixed pause.
+    await vi.waitFor(() => expect(snap()).toMatchObject({ kind: "locked", reason: "inactivity", hasUnsavedChanges: false }));
     expect(gateway.files.has("slow.hfw")).toBe(true);
   });
 
@@ -321,6 +322,6 @@ describe("auto-lock while busy", () => {
     await clock.advance(2 * 60_000);
     session.setAutoLockMinutes(1);
     await clock.advance(1);
-    expect(snap()).toMatchObject({ kind: "locked", reason: "inactivity" });
+    await vi.waitFor(() => expect(snap()).toMatchObject({ kind: "locked", reason: "inactivity" }));
   });
 });

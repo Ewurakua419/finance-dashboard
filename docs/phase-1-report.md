@@ -1,7 +1,7 @@
 # Phase 1 report: encrypted workspace
 
 **Date:** 26/12/2026 · **Version:** 0.0.1 · **Release status:** TEST ONLY (synthetic data only)
-**Build fingerprint (macOS dev build):** `b65edaae5e9cbaed73a0b50e114521cd34101220134c93575c054f2799d9d188` (29 files, about 800 KB). Builds are now reproducible: `npm run build:repro` builds twice and gets this fingerprint both times. The Windows build gets its own.
+**Build fingerprint (macOS dev build):** `9fb1cc1ef95dc3311ea5bf5a3593730dd21e7a32f3568b397960fd70aa92d48e` (29 files, about 800 KB). Builds are now reproducible: `npm run build:repro` builds twice and gets this fingerprint both times. The Windows build gets its own.
 
 ## Scope
 
@@ -96,7 +96,7 @@ Browser tests (`tests/e2e/workspace.spec.ts`, 21) cover the owner's journeys thr
 ## Housekeeping done in this phase
 
 - **iCloud duplicates.** The project folder is in iCloud Drive, and iCloud had created duplicate build files such as `out/index 2.html`. The offline check now **fails the build** if any file in `out/` has a space in its name, so such copies can never be fingerprinted or shipped. The generated folders were deleted and rebuilt. No source files were affected.
-- **`node_modules` is no longer a `.nosync` symlink.** An npm install replaced it with a real folder, so iCloud now syncs it. No duplicates were found inside it. Moving the project out of iCloud Drive (for example to `~/dev`) would avoid this entirely; it's the owner's choice.
+- **`node_modules` kept out of iCloud.** `npm ci` deletes the `node_modules` → `node_modules.nosync` symlink and installs into a real, synced folder (confirmed by test). `scripts/icloud-nosync.mjs` restores the link and does nothing outside iCloud Drive or on Windows. Install with **`npm run setup`** (`npm ci` followed by the script), or run `npm run icloud:nosync` after any other install. Note: Next.js embeds one project-relative helper path in the bundle (`/ROOT/node_modules.nosync/next/...`), so builds made through the link have their own, still reproducible, fingerprint.
 - **Reproducible builds.** Next.js used a random build ID, so every build had a different fingerprint. It is now fixed to `hf-<version>`, with a unit test and `npm run build:repro`.
 
 ## Notes for Phase 2 (accounts, ledger, CSV import)

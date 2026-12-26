@@ -9,6 +9,8 @@
     "node": ">=22"
   },
   "scripts": {
+    "setup": "npm ci && node scripts/icloud-nosync.mjs",
+    "icloud:nosync": "node scripts/icloud-nosync.mjs",
     "dev": "node scripts/next.mjs dev",
     "build": "node scripts/next.mjs build && node scripts/apply-csp.mjs && node scripts/check-offline.mjs && node scripts/fingerprint.mjs",
     "build:repro": "node scripts/check-reproducible.mjs",
