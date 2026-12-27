@@ -8,24 +8,61 @@
  */
 import { isLocalDate, type LocalDate } from "../dates";
 import { isId, type Id, type IdKind } from "../ids";
-import { isCurrencyCode } from "../money";
+import { isCurrencyCode, type CurrencyCode } from "../money";
 import {
+  ACCOUNT_MATCHES,
+  ACCOUNT_ORIGINS,
+  ACCOUNT_STATUSES,
+  ACCOUNT_TYPES,
   AUDIT_ACTIONS,
   AUDIT_DETAIL_MAX_LENGTH,
   AUTO_LOCK_MAX_MINUTES,
   AUTO_LOCK_MIN_MINUTES,
+  CSV_AMOUNT_SIGNS,
+  CSV_DATE_ORDERS,
   CURRENT_SCHEMA_VERSION,
+  DATE_BASES,
+  DESCRIPTION_MAX_LENGTH,
+  FILE_NAME_MAX_LENGTH,
+  IMPORT_MODES,
+  MAX_ACCOUNTS,
   MAX_AUDIT_ENTRIES,
+  MAX_CSV_LAYOUTS,
   MAX_PERSONS,
+  MAX_SKIPPED_ROWS_KEPT,
+  MAX_STATEMENTS,
+  MAX_TRANSACTIONS,
   NICKNAME_MAX_LENGTH,
   PERSON_ROLES,
+  PROVIDER_MAX_LENGTH,
+  SHORT_TEXT_MAX_LENGTH,
+  STATEMENT_FORMATS,
+  TRANSACTION_ORIGINS,
   WORKSPACE_SCHEMA,
+  type Account,
+  type AccountIdentity,
+  type AccountMatch,
+  type AccountOrigin,
+  type AccountStatus,
+  type AccountType,
   type AuditAction,
   type AuditEntry,
   type Household,
   type IsoInstant,
   type Person,
   type PersonRole,
+  type ReportedFigures,
+  type SkippedRow,
+  type Statement,
+  type StatementFormat,
+  type Transaction,
+  type TransactionOrigin,
+  type CsvAmountSign,
+  type CsvColumnMap,
+  type CsvDateOrder,
+  type CsvLayout,
+  type DateBasis,
+  type ImportMode,
   type WorkspaceDocument,
   type WorkspaceSettings,
 } from "./schema";
@@ -142,8 +179,270 @@ function person(value: unknown, path: string): Person {
 }
 
 function settings(value: unknown, path: string): WorkspaceSettings {
-  const o = object(value, path, ["autoLockMinutes"]);
-  return { autoLockMinutes: integer(o.autoLockMinutes, `${path}.autoLockMinutes`, AUTO_LOCK_MIN_MINUTES, AUTO_LOCK_MAX_MINUTES) };
+  const o = object(value, path, ["autoLockMinutes", "importMode"]);
+  return {
+    autoLockMinutes: integer(o.autoLockMinutes, `${path}.autoLockMinutes`, AUTO_LOCK_MIN_MINUTES, AUTO_LOCK_MAX_MINUTES),
+    importMode: oneOf<ImportMode>(o.importMode, `${path}.importMode`, IMPORT_MODES),
+  };
+}
+
+// ── Phase 2 records ───────────────────────────────────────────────────────────
+
+const HEX_64 = /^[0-9a-f]{64}$/;
+const LAST4 = /^\d{4}$/;
+
+function hex64(value: unknown, path: string): string {
+  if (typeof value !== "string" || !HEX_64.test(value)) fail(path, "expected 64 hexadecimal characters");
+  return value;
+}
+
+function currency(value: unknown, path: string): CurrencyCode {
+  if (typeof value !== "string" || !isCurrencyCode(value)) fail(path, "expected an ISO currency code");
+  return value;
+}
+
+function date(value: unknown, path: string): LocalDate {
+  if (!isLocalDate(value)) fail(path, "expected a YYYY-MM-DD date");
+  return value;
+}
+
+function optionalText(value: unknown, path: string, max: number): string | null {
+  return value === null ? null : text(value, path, max);
+}
+
+/** Signed minor units (safe integer). */
+function minor(value: unknown, path: string): number {
+  return integer(value, path, -Number.MAX_SAFE_INTEGER, Number.MAX_SAFE_INTEGER);
+}
+
+function optionalMinor(value: unknown, path: string): number | null {
+  return value === null ? null : minor(value, path);
+}
+
+function optionalNonNegativeMinor(value: unknown, path: string): number | null {
+  return value === null ? null : integer(value, path, 0, Number.MAX_SAFE_INTEGER);
+}
+
+function optionalId<K extends IdKind>(kind: K, value: unknown, path: string): Id<K> | null {
+  return value === null ? null : id(kind, value, path);
+}
+
+function optionalColumn(value: unknown, path: string): number | null {
+  return value === null ? null : integer(value, path, 0, 199);
+}
+
+function identity(value: unknown, path: string): AccountIdentity | null {
+  if (value === null) return null;
+  const o = object(value, path, ["fingerprint", "last4"]);
+  if (typeof o.last4 !== "string" || !LAST4.test(o.last4)) fail(`${path}.last4`, "expected four digits");
+  return { fingerprint: hex64(o.fingerprint, `${path}.fingerprint`), last4: o.last4 };
+}
+
+function account(value: unknown, path: string): Account {
+  const o = object(value, path, [
+    "id", "nickname", "provider", "type", "currency", "ownerIds", "inHousehold",
+    "status", "openedOn", "closedOn", "identity", "origin", "createdAt",
+  ]);
+  const ownerIds = array(o.ownerIds, `${path}.ownerIds`, MAX_PERSONS).map((p, i) => id("person", p, `${path}.ownerIds[${i}]`));
+  if (new Set(ownerIds).size !== ownerIds.length) fail(`${path}.ownerIds`, "lists a person twice");
+  const openedOn = optionalDate(o.openedOn, `${path}.openedOn`);
+  const closedOn = optionalDate(o.closedOn, `${path}.closedOn`);
+  if (openedOn && closedOn && closedOn < openedOn) fail(`${path}.closedOn`, "is before openedOn");
+  return {
+    id: id("account", o.id, `${path}.id`),
+    nickname: text(o.nickname, `${path}.nickname`, NICKNAME_MAX_LENGTH),
+    provider: optionalText(o.provider, `${path}.provider`, PROVIDER_MAX_LENGTH),
+    type: oneOf<AccountType>(o.type, `${path}.type`, ACCOUNT_TYPES),
+    currency: currency(o.currency, `${path}.currency`),
+    ownerIds,
+    inHousehold: bool(o.inHousehold, `${path}.inHousehold`),
+    status: oneOf<AccountStatus>(o.status, `${path}.status`, ACCOUNT_STATUSES),
+    openedOn,
+    closedOn,
+    identity: identity(o.identity, `${path}.identity`),
+    origin: oneOf<AccountOrigin>(o.origin, `${path}.origin`, ACCOUNT_ORIGINS),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+  };
+}
+
+function reported(value: unknown, path: string): ReportedFigures {
+  const o = object(value, path, ["periodStart", "periodEnd", "issueDate", "openingBalance", "closingBalance", "moneyIn", "moneyOut"]);
+  const periodStart = optionalDate(o.periodStart, `${path}.periodStart`);
+  const periodEnd = optionalDate(o.periodEnd, `${path}.periodEnd`);
+  if (periodStart && periodEnd && periodEnd < periodStart) fail(`${path}.periodEnd`, "is before periodStart");
+  return {
+    periodStart,
+    periodEnd,
+    issueDate: optionalDate(o.issueDate, `${path}.issueDate`),
+    openingBalance: optionalMinor(o.openingBalance, `${path}.openingBalance`),
+    closingBalance: optionalMinor(o.closingBalance, `${path}.closingBalance`),
+    moneyIn: optionalNonNegativeMinor(o.moneyIn, `${path}.moneyIn`),
+    moneyOut: optionalNonNegativeMinor(o.moneyOut, `${path}.moneyOut`),
+  };
+}
+
+function skippedRow(value: unknown, path: string): SkippedRow {
+  const o = object(value, path, ["row", "reason"]);
+  return { row: integer(o.row, `${path}.row`, 1, Number.MAX_SAFE_INTEGER), reason: text(o.reason, `${path}.reason`, DESCRIPTION_MAX_LENGTH) };
+}
+
+function statement(value: unknown, path: string): Statement {
+  const o = object(value, path, [
+    "id", "accountId", "accountMatch", "fileName", "fileSha256", "format", "layoutId", "parserVersion",
+    "currency", "importedAt", "reported", "rowsRead", "skippedRows", "skippedRowCount",
+  ]);
+  const skippedRows = array(o.skippedRows, `${path}.skippedRows`, MAX_SKIPPED_ROWS_KEPT).map((r, i) => skippedRow(r, `${path}.skippedRows[${i}]`));
+  const skippedRowCount = integer(o.skippedRowCount, `${path}.skippedRowCount`, skippedRows.length, Number.MAX_SAFE_INTEGER);
+  const accountId = optionalId("account", o.accountId, `${path}.accountId`);
+  const accountMatch = oneOf<AccountMatch>(o.accountMatch, `${path}.accountMatch`, ACCOUNT_MATCHES);
+  if ((accountId === null) !== (accountMatch === "unassigned")) fail(`${path}.accountMatch`, "does not agree with accountId");
+  return {
+    id: id("statement", o.id, `${path}.id`),
+    accountId,
+    accountMatch,
+    fileName: text(o.fileName, `${path}.fileName`, FILE_NAME_MAX_LENGTH),
+    fileSha256: hex64(o.fileSha256, `${path}.fileSha256`),
+    format: oneOf<StatementFormat>(o.format, `${path}.format`, STATEMENT_FORMATS),
+    layoutId: optionalText(o.layoutId, `${path}.layoutId`, SHORT_TEXT_MAX_LENGTH),
+    parserVersion: integer(o.parserVersion, `${path}.parserVersion`, 1, 1_000),
+    currency: currency(o.currency, `${path}.currency`),
+    importedAt: instant(o.importedAt, `${path}.importedAt`),
+    reported: reported(o.reported, `${path}.reported`),
+    rowsRead: integer(o.rowsRead, `${path}.rowsRead`, 0, MAX_TRANSACTIONS),
+    skippedRows,
+    skippedRowCount,
+  };
+}
+
+function transaction(value: unknown, path: string): Transaction {
+  const o = object(value, path, [
+    "id", "accountId", "statementId", "origin", "sourceRow", "sourcePage", "date", "postedDate", "dateBasis",
+    "description", "amount", "currency", "balance", "typeCode", "reference", "duplicateOf", "createdAt",
+  ]);
+  return {
+    id: id("transaction", o.id, `${path}.id`),
+    accountId: optionalId("account", o.accountId, `${path}.accountId`),
+    statementId: optionalId("statement", o.statementId, `${path}.statementId`),
+    origin: oneOf<TransactionOrigin>(o.origin, `${path}.origin`, TRANSACTION_ORIGINS),
+    sourceRow: o.sourceRow === null ? null : integer(o.sourceRow, `${path}.sourceRow`, 1, Number.MAX_SAFE_INTEGER),
+    sourcePage: o.sourcePage === null ? null : integer(o.sourcePage, `${path}.sourcePage`, 1, 100_000),
+    date: date(o.date, `${path}.date`),
+    postedDate: optionalDate(o.postedDate, `${path}.postedDate`),
+    dateBasis: oneOf<DateBasis>(o.dateBasis, `${path}.dateBasis`, DATE_BASES),
+    description: text(o.description, `${path}.description`, DESCRIPTION_MAX_LENGTH, true),
+    amount: minor(o.amount, `${path}.amount`),
+    currency: currency(o.currency, `${path}.currency`),
+    balance: optionalMinor(o.balance, `${path}.balance`),
+    typeCode: optionalText(o.typeCode, `${path}.typeCode`, SHORT_TEXT_MAX_LENGTH),
+    reference: optionalText(o.reference, `${path}.reference`, SHORT_TEXT_MAX_LENGTH),
+    duplicateOf: optionalId("transaction", o.duplicateOf, `${path}.duplicateOf`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+  };
+}
+
+function columnMap(value: unknown, path: string): CsvColumnMap {
+  const o = object(value, path, ["date", "postedDate", "description", "amount", "moneyIn", "moneyOut", "balance", "typeCode", "reference", "accountNumber"]);
+  const map: CsvColumnMap = {
+    date: integer(o.date, `${path}.date`, 0, 199),
+    postedDate: optionalColumn(o.postedDate, `${path}.postedDate`),
+    description: integer(o.description, `${path}.description`, 0, 199),
+    amount: optionalColumn(o.amount, `${path}.amount`),
+    moneyIn: optionalColumn(o.moneyIn, `${path}.moneyIn`),
+    moneyOut: optionalColumn(o.moneyOut, `${path}.moneyOut`),
+    balance: optionalColumn(o.balance, `${path}.balance`),
+    typeCode: optionalColumn(o.typeCode, `${path}.typeCode`),
+    reference: optionalColumn(o.reference, `${path}.reference`),
+    accountNumber: optionalColumn(o.accountNumber, `${path}.accountNumber`),
+  };
+  if (map.amount === null && map.moneyIn === null && map.moneyOut === null) fail(path, "needs an amount column or money in/out columns");
+  if (map.amount !== null && (map.moneyIn !== null || map.moneyOut !== null)) fail(path, "has both a single amount column and money in/out columns");
+  return map;
+}
+
+function csvLayout(value: unknown, path: string): CsvLayout {
+  const o = object(value, path, [
+    "id", "name", "provider", "hasHeader", "headers", "columnCount", "columns", "dateOrder", "amountSign", "decimalSeparator", "currency", "createdAt",
+  ]);
+  const columnCount = integer(o.columnCount, `${path}.columnCount`, 1, 200);
+  const hasHeader = bool(o.hasHeader, `${path}.hasHeader`);
+  const headers = array(o.headers, `${path}.headers`, 200).map((h, i) => text(h, `${path}.headers[${i}]`, 200, true));
+  if (hasHeader && headers.length !== columnCount) fail(`${path}.headers`, "does not match columnCount");
+  if (!hasHeader && headers.length !== 0) fail(`${path}.headers`, "must be empty when there is no header row");
+  const columns = columnMap(o.columns, `${path}.columns`);
+  for (const [key, col] of Object.entries(columns)) {
+    if (col !== null && col >= columnCount) fail(`${path}.columns.${key}`, "is beyond the last column");
+  }
+  if (o.decimalSeparator !== "." && o.decimalSeparator !== ",") fail(`${path}.decimalSeparator`, "expected . or ,");
+  return {
+    id: id("csvLayout", o.id, `${path}.id`),
+    name: text(o.name, `${path}.name`, NICKNAME_MAX_LENGTH),
+    provider: optionalText(o.provider, `${path}.provider`, PROVIDER_MAX_LENGTH),
+    hasHeader,
+    headers,
+    columnCount,
+    columns,
+    dateOrder: oneOf<CsvDateOrder>(o.dateOrder, `${path}.dateOrder`, CSV_DATE_ORDERS),
+    amountSign: oneOf<CsvAmountSign>(o.amountSign, `${path}.amountSign`, CSV_AMOUNT_SIGNS),
+    decimalSeparator: o.decimalSeparator,
+    currency: currency(o.currency, `${path}.currency`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+  };
+}
+
+/** Cross-record rules (Appendix A: valid relation constraints). */
+function checkRelations(doc: Omit<WorkspaceDocument, "audit">): void {
+  const persons = new Set<string>(doc.persons.map((p) => p.id));
+  const accounts = new Map<string, Account>(doc.accounts.map((a) => [a.id, a]));
+  const statements = new Map<string, Statement>(doc.statements.map((s) => [s.id, s]));
+  const transactions = new Map<string, Transaction>(doc.transactions.map((t) => [t.id, t]));
+  const fingerprints = new Set<string>();
+
+  doc.accounts.forEach((a, i) => {
+    a.ownerIds.forEach((p, j) => {
+      if (!persons.has(p)) fail(`workspace.accounts[${i}].ownerIds[${j}]`, "refers to a person who does not exist");
+    });
+    if (a.identity) {
+      if (fingerprints.has(a.identity.fingerprint)) fail(`workspace.accounts[${i}].identity`, "another account has the same account number");
+      fingerprints.add(a.identity.fingerprint);
+    }
+  });
+  const hashes = new Set<string>();
+  doc.statements.forEach((s, i) => {
+    const path = `workspace.statements[${i}]`;
+    if (hashes.has(s.fileSha256)) fail(`${path}.fileSha256`, "the same file is recorded twice");
+    hashes.add(s.fileSha256);
+    if (s.accountId !== null) {
+      const a = accounts.get(s.accountId);
+      if (!a) fail(`${path}.accountId`, "refers to an account that does not exist");
+      if (a.currency !== s.currency) fail(`${path}.currency`, "differs from the account's currency");
+    }
+  });
+  doc.transactions.forEach((t, i) => {
+    const path = `workspace.transactions[${i}]`;
+    if (t.origin === "import") {
+      if (t.statementId === null) fail(`${path}.statementId`, "an imported transaction needs its statement");
+      const s = statements.get(t.statementId);
+      if (!s) fail(`${path}.statementId`, "refers to a statement that does not exist");
+      if (t.accountId !== s.accountId) fail(`${path}.accountId`, "differs from its statement's account");
+      if (t.currency !== s.currency) fail(`${path}.currency`, "differs from its statement's currency");
+      if (t.sourceRow === null) fail(`${path}.sourceRow`, "an imported transaction needs its source row");
+    } else {
+      if (t.statementId !== null) fail(`${path}.statementId`, "a manual transaction has no statement");
+      if (t.accountId === null) fail(`${path}.accountId`, "a manual transaction needs an account");
+      if (t.duplicateOf !== null) fail(`${path}.duplicateOf`, "manual transactions are never marked as duplicates");
+    }
+    if (t.accountId !== null) {
+      const a = accounts.get(t.accountId);
+      if (!a) fail(`${path}.accountId`, "refers to an account that does not exist");
+      if (a.currency !== t.currency) fail(`${path}.currency`, "differs from the account's currency");
+    }
+    if (t.duplicateOf !== null) {
+      const original = transactions.get(t.duplicateOf);
+      if (!original || original.id === t.id) fail(`${path}.duplicateOf`, "refers to a transaction that does not exist");
+      if (original.duplicateOf !== null) fail(`${path}.duplicateOf`, "refers to a row that is itself a duplicate");
+      if (original.accountId !== t.accountId || t.accountId === null) fail(`${path}.duplicateOf`, "refers to a row in another account");
+    }
+  });
 }
 
 function auditEntry(value: unknown, path: string): AuditEntry {
@@ -175,15 +474,30 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     "household",
     "persons",
     "settings",
+    "accountKey",
+    "accounts",
+    "statements",
+    "transactions",
+    "csvLayouts",
     "audit",
   ]);
   if (o.schema !== WORKSPACE_SCHEMA) fail("workspace.schema", "not a Household Finance workspace");
   if (o.schemaVersion !== CURRENT_SCHEMA_VERSION) fail("workspace.schemaVersion", `expected ${CURRENT_SCHEMA_VERSION}`);
   const persons = array(o.persons, "workspace.persons", MAX_PERSONS).map((p, i) => person(p, `workspace.persons[${i}]`));
   const audit = array(o.audit, "workspace.audit", MAX_AUDIT_ENTRIES).map((a, i) => auditEntry(a, `workspace.audit[${i}]`));
+  const accounts = array(o.accounts, "workspace.accounts", MAX_ACCOUNTS).map((a, i) => account(a, `workspace.accounts[${i}]`));
+  const statements = array(o.statements, "workspace.statements", MAX_STATEMENTS).map((s, i) => statement(s, `workspace.statements[${i}]`));
+  const transactions = array(o.transactions, "workspace.transactions", MAX_TRANSACTIONS).map((t, i) =>
+    transaction(t, `workspace.transactions[${i}]`),
+  );
+  const csvLayouts = array(o.csvLayouts, "workspace.csvLayouts", MAX_CSV_LAYOUTS).map((l, i) => csvLayout(l, `workspace.csvLayouts[${i}]`));
   unique(persons, "workspace.persons");
   unique(audit, "workspace.audit");
-  return {
+  unique(accounts, "workspace.accounts");
+  unique(statements, "workspace.statements");
+  unique(transactions, "workspace.transactions");
+  unique(csvLayouts, "workspace.csvLayouts");
+  const result = {
     schema: WORKSPACE_SCHEMA,
     schemaVersion: CURRENT_SCHEMA_VERSION,
     createdAt: instant(o.createdAt, "workspace.createdAt"),
@@ -193,6 +507,13 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     household: household(o.household, "workspace.household"),
     persons,
     settings: settings(o.settings, "workspace.settings"),
+    accountKey: hex64(o.accountKey, "workspace.accountKey"),
+    accounts,
+    statements,
+    transactions,
+    csvLayouts,
     audit,
-  };
+  } satisfies WorkspaceDocument;
+  checkRelations(result);
+  return result;
 }

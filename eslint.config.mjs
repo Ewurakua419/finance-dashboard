@@ -20,6 +20,7 @@ const config = [
       "node_modules/**",
       "node_modules.nosync/**",
       ".next/**",
+      ".next.nosync/**",
       "out/**",
       "artifacts/**",
       "coverage/**",

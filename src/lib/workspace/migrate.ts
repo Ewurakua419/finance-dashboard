@@ -4,13 +4,38 @@
  * tested with a synthetic fixture of version N. The original file is never
  * overwritten: after a migration the session requires "save as a new file".
  */
+import { randomBytes, toHex } from "../bytes";
 import { CURRENT_SCHEMA_VERSION, WORKSPACE_SCHEMA } from "./schema";
 import { InvalidWorkspaceContentError } from "./validate";
 
 export type Migration = (document: Record<string, unknown>) => Record<string, unknown>;
 
-/** Registry keyed by the version a migration upgrades FROM. Empty until version 2 exists. */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = {};
+/** A fresh random key for account-number fingerprints (32 bytes, hex). */
+export function newAccountKey(): string {
+  return toHex(randomBytes(32));
+}
+
+/**
+ * Version 1 → 2 (Phase 2): adds the empty accounts, statements, transactions
+ * and CSV layout lists, the import-mode setting (automatic, the PRD default)
+ * and a new account-fingerprint key. Nothing existing is changed or removed.
+ */
+export function migrateV1ToV2(document: Record<string, unknown>): Record<string, unknown> {
+  const settings = document.settings;
+  return {
+    ...document,
+    schemaVersion: 2,
+    settings: typeof settings === "object" && settings !== null ? { ...settings, importMode: "automatic" } : settings,
+    accountKey: newAccountKey(),
+    accounts: [],
+    statements: [],
+    transactions: [],
+    csvLayouts: [],
+  };
+}
+
+/** Registry keyed by the version a migration upgrades FROM. */
+export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2 };
 
 export class NewerWorkspaceError extends Error {
   constructor(readonly version: number) {

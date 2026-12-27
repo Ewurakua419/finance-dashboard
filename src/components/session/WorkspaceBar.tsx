@@ -68,6 +68,18 @@ export function WorkspaceBar() {
                   </button>
                 </>
               )}
+              {session.undoLabel && (
+                <button
+                  type="button"
+                  className="button button-secondary"
+                  disabled={busy}
+                  onClick={() => act(async () => controller.undo())}
+                  title="Undo the most recent change"
+                  data-testid="undo"
+                >
+                  Undo: {session.undoLabel}
+                </button>
+              )}
               <button type="button" className="button button-secondary" disabled={busy} onClick={() => act(() => controller.lock())} data-testid="lock-workspace">
                 Lock
               </button>

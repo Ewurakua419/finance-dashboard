@@ -89,7 +89,8 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 |---|---|---|
 | Statement text containing HTML or script | React escapes all text; `dangerouslySetInnerHTML` banned by lint; CSP blocks injected scripts | ✅ tested |
 | Dynamic code execution | `eval`/`new Function`/string timers blocked by CSP and lint | ✅ tested |
-| Spreadsheet formula injection in exports (`=HYPERLINK(...)`) | Escape cells beginning `=`, `+`, `-`, `@`, tab or CR in every export | ⏳ Phase 2 (CSV) / 9 |
+| Spreadsheet formula injection in exports (`=HYPERLINK(...)`) | `src/lib/csv/write.ts` prefixes text cells beginning `=`, `+`, `-`, `@`, tab or CR with `'`; numbers are written as plain decimals. Used by the blank template now and by every export later | ✅ tested (CSV writer); Excel exports Phase 9 |
+| Malicious or malformed statement CSV | Bounded parser (20 MB, 200,000 rows, 200 columns, 10,000 characters a cell); strict quoting with row-numbered errors; binary refused; cell text never evaluated, only displayed through React; one bad file never blocks the others | ✅ tested |
 | Unbounded regex in user rules (ReDoS) | Rules use bounded token matching; no arbitrary user regex (§6.3) | ⏳ Phase 5 |
 
 ### A06:2025 Insecure Design
@@ -132,6 +133,15 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | Partial import commits half a file | Imports are transactional; a bad file never blocks other files | ⏳ Phase 2 |
 | Invalid values accepted silently | Typed errors for bad amounts, dates, currencies and IDs; precision loss refused unless rounding is explicit | ✅ tested |
 
+### Phase 2 additions: statement files and account numbers
+| Threat here | Control | Status |
+|---|---|---|
+| Full account or card numbers leaking from the workspace, logs or exports | Numbers are read in memory only. The workspace keeps an HMAC-SHA256 fingerprint keyed with a random per-workspace 32-byte key, plus the last four digits (architecture D17). Tests assert the full synthetic number never appears in the saved JSON or the page | ✅ tested |
+| Guessing an account number from its fingerprint | The key lives only inside the encrypted file, so the fingerprint can't be checked against a list of candidate numbers without it | ✅ by design |
+| Import silently double counting or dropping money | Same-file detection by SHA-256; overlap detection by account, date, amount and description, counted per statement; every row kept as evidence; money in and money out checked separately and never netted (D18, D20) | ✅ tested |
+| A starter bank layout misreading a real export | The Lloyds and HSBC layouts are marked "unverified" in the UI until the owner checks them against real files locally; per-row reasons are shown; totals and balance checks flag mismatches | ⚠ owner validation pending |
+| Huge or hostile batch of files | At most 100 files a batch, 20 MB each; files are read one at a time | ✅ |
+
 ## 4. Residual risks explained to the owner
 
 - An offline app cannot protect an unlocked session, a compromised Windows account or malware on the device.
@@ -146,8 +156,9 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | Evidence | Location |
 |---|---|
 | Unit tests (money, dates, IDs, release, config, synthetic data, crypto, passphrase, workspace, storage, session) | `src/**/*.test.ts`, `tests/unit`, `tests/synthetic` |
-| Format-compatibility fixture | `tests/fixtures/workspace-v1.hfw`, `tests/unit/workspace-fixture.test.ts` |
-| Browser tests (CSP enforcement, offline, storage, accessibility, workspace create/save/open/lock) | `tests/e2e/shell.spec.ts`, `tests/e2e/workspace.spec.ts` |
+| Format-compatibility fixtures | `tests/fixtures/workspace-v1.hfw` (frozen, opens via migration), `workspace-v2.hfw`, `tests/unit/workspace-fixture.test.ts` |
+| CSV, ledger, import, duplicate and check tests | `src/lib/csv/csv.test.ts`, `src/lib/ledger/*.test.ts`, synthetic files from `tests/synthetic/csv-statements.ts` |
+| Browser tests (CSP enforcement, offline, storage, accessibility, workspace create/save/open/lock, statements/accounts/transactions) | `tests/e2e/shell.spec.ts`, `tests/e2e/workspace.spec.ts`, `tests/e2e/statements.spec.ts` |
 | Offline static scan | `artifacts/offline-check.json` (each build) |
 | Build fingerprint | `artifacts/build-manifest.json`, `artifacts/SHA256SUMS` |
 | Dependency inventory and audit | `docs/security/dependency-inventory.md` |

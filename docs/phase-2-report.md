@@ -1,0 +1,98 @@
+# Phase 2 report: accounts, statements and transactions
+
+**Status:** test build, made-up data only. Not committed: the owner reviews and commits.
+**Date:** 26/12/2026
+
+## What Phase 2 delivers
+
+Two new screens, **Statements & accounts** and **Transactions**, plus a records summary on the Overview page.
+
+- **Uploading statements.** Choose files or drag them in (up to 100 a batch, 20 MB each). Usable rows are imported automatically by default; the owner can switch to "review each file first". Each file gets its own plain result line, and one bad file never blocks the others.
+- **Formats.**
+  - The app's own **statement-data template** (21 columns, version 1, with a separate guide). It downloads blank: a header row and no sample data.
+  - **Any bank CSV**, by matching its columns once. The layout is remembered and used automatically next time.
+  - Two **starter layouts**, Lloyds and HSBC, labelled *unverified* until the owner checks them against real exports.
+  - A PDF is recognised and explained ("comes in the next build"). It is not imported yet.
+- **Duplicate protection.**
+  - Re-uploading the same file adds nothing ("has already been uploaded").
+  - Overlapping files, such as a template and a bank CSV of the same month, don't count rows twice.
+  - Two genuine identical payments on the same day both stay.
+  - Deleting a statement brings back any rows its twin had hidden.
+- **Accounts.**
+  - Created automatically from a file, or added by hand.
+  - Fields: provider, nickname, type, currency, status, opened/closed dates, and whether the account counts as household money.
+  - Owners can be one person, joint, or "not set yet".
+  - An account or card number is kept only as a keyed fingerprint plus the last four digits ("••1234"). The full number is never stored.
+- **People.** Nicknames with a role: adult, dependent, or someone outside the household that it supports. Someone who owns an account can't be removed until that account's owners are changed.
+- **Statement checks.** Each statement is checked on four things, each shown separately: money in, money out, the closing balance and the running balance. Money in and money out are never netted. A check the file can't support is "not available", never a pass. Statuses:
+  - *Imported and checked*
+  - *transactions only*
+  - *with problems*
+  - *account not chosen yet*
+- **Statement list.** Filter by account or status, select several statements, then delete (with a preview of what goes) or move them to another account. **Details** shows the checks, rows that couldn't be read and why, how the account was matched, and which layout read the file.
+- **Transactions.**
+  - Ordered newest first by the date each transaction happened. Rows dated only by a posting date say so.
+  - Money in and Money out in separate columns; filters by account, month or custom dates, plus a search box.
+  - Totals per currency (never mixed); 100 rows a page.
+  - Rows hidden as overlaps can be shown on request.
+  - Manual entries come with a "this might already be recorded" warning. Imported rows can't be edited or deleted one by one.
+- **Undo.** Imports, deletions, moves and every account or person change can be undone (up to 20 steps), from the **Undo: …** button in the workspace bar.
+- **Data version 2.** Phase 1 workspace files upgrade automatically and must then be saved to a new file, as with every upgrade.
+
+## Evidence
+
+| Check | Result |
+|---|---|
+| `npm run verify`: typecheck, lint (security rules), unit tests, 4 time zones, build, browser tests | PASS |
+| Unit tests | 356 passed, 1 skipped (the opt-in fixture regenerator) |
+| Coverage (`src/lib`) | 96.0% statements, 90.1% branches, 98.8% functions, 98.6% lines (thresholds 95/90/95/95) |
+| Browser tests against the exact build | 43 passed, 7 of them new for Phase 2 |
+| Reproducible build | Two builds, same fingerprint `de7592b4de9c39f7d4b3205087c9f524301e0e17773c89c3f255e8f85f1d962b` (41 files) |
+| Offline check | Passed: no remote resources |
+
+### Acceptance tests covered (PRD Appendix B)
+
+| Test | Where |
+|---|---|
+| I-2 (template import with checks) | `import.test.ts` "I-2…", `statements.spec.ts` "I-2 / I-2A" |
+| I-2A (re-upload adds nothing) | `import.test.ts` "I-2A…", same browser test |
+| I-3 (unreadable files explained, the batch continues) | `import.test.ts` "reading files", `statements.spec.ts` PDF test |
+| T01 (money in and out checked separately) | `import.test.ts` "flags statements whose totals don't add up…" (the closing balance agrees while both totals fail) |
+| T03 (overlaps not double counted, genuine twins kept) | `import.test.ts` "T03…", `statements.spec.ts` "T03…" |
+
+The browser tests also cover: the starter-layout account match; an HSBC-style file left unassigned, then moved; delete plus undo; column matching that is remembered; review mode; people and joint owners; the manual-entry duplicate warning; saving; and browser storage staying empty.
+
+All test data is synthetic, generated by `tests/synthetic/csv-statements.ts` with fake `9999xxxx` account numbers. Tests assert that the full synthetic number never appears in the saved workspace or in the page.
+
+## Bugs found and fixed while testing
+
+1. **A CSV with more than 200 columns was not refused.** Delimiter detection quietly switched to a semicolon and read each row as one cell. It now reports the column limit.
+2. **Row-limit off by one.** A file of exactly 200,000 rows was refused, and the message said "200,001". Both are fixed.
+3. **A file whose only line had an unclosed quote** was read as one column, not reported as damaged. It is now reported.
+4. **Batch imports depended on random IDs.** In a single batch, which file "kept" the rows that overlapped another file was decided by random statement IDs, so an overlapping file could sometimes be counted twice. The browser test caught it. Statements are now ordered by upload order.
+5. **Undo after a save rewound the save history** (the audit trail, save count and saved time). Undo now restores records and settings only.
+
+## Things you should know
+
+- **The v1 test fixture was rebuilt.** While writing the new fixture test, an old regenerator ran once and overwrote `tests/fixtures/workspace-v1.hfw` with a version 2 file. I rebuilt it as a genuine version 1 file. The content is the same synthetic household, settings and audit times, with production key settings and the same synthetic passphrase. The test now treats it as frozen, with no regenerator. Its bytes differ from the committed copy because each encryption uses a new random salt and nonce. If you prefer, restore the original with `git checkout tests/fixtures/workspace-v1.hfw`; the tests pass with either file.
+- **iCloud build cache.** `.next` is now a symlink to `.next.nosync`, set up by `npm run setup` or `npm run icloud:nosync`, the same as `node_modules`. This stops iCloud from creating duplicate files that hung the typecheck. `.gitignore` now lists `.next` without a trailing slash, so the symlink is ignored too. I briefly tried Next.js's `distDir` option first. It moved the exported app away from `out/`, so I reverted it (architecture D23).
+- **Build warnings.** The build prints about 55 Turbopack warnings about optional modules inside Next.js's own server code (`@opentelemetry/api`, dynamic requires). They don't affect the static app: the offline check, CSP and fingerprint all pass. They likely come from Turbopack resolving packages through the `node_modules.nosync` symlink.
+
+## Limitations
+
+- **The starter Lloyds and HSBC layouts are unverified.** They follow the publicly described export layouts. Only you can confirm them against your real files (Windows check 28). If one misreads, **Change column matching** fixes it and the correction is remembered.
+- **No PDF import yet.** That is Phase 3. The import pipeline is format-neutral, so PDF rows will go through the same matching, duplicate and check logic.
+- **Checks are basic.** There is no reconciliation report, period coverage or gap view yet (Phase 4). CSV bank exports usually have no totals, so their statements show "transactions only" unless every row has a running balance.
+- **No `.xlsx` import or export** (Phase 9, as you decided).
+- **Matching overlaps uses date, amount and description.** If a bank's CSV and PDF word a description differently, the overlap won't be spotted. Phase 3 will compare them on real PDFs and may add matching on the posting date or reference.
+- **Long transaction lists.** The Transactions screen shows 100 rows a page. The statement list isn't paged yet, which is fine for hundreds of statements.
+
+## Windows steps for you
+
+1. On Windows: `npm run setup`, then `npm run build`, then `npm run serve:out`. Open `http://127.0.0.1:4173` in **Edge** and in **Chrome**, and also build the Tauri app.
+2. Run the **Phase 2 checks 18–28** in `docs/windows-validation.md`. Check 28 uses your real Lloyds and HSBC CSVs, locally only. Record outcomes, not figures.
+3. Tell me which starter-layout columns, if any, were wrong. Describe them only, for example "the debit and credit columns are swapped"; please don't paste real data.
+
+## Next
+
+Phase 3: PDF statement import, as you decided, with reconciliation moved to Phase 4. I'll wait for your review before starting.

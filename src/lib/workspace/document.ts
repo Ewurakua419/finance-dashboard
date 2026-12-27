@@ -6,13 +6,16 @@ import { type Bytes, utf8Decode, utf8Encode } from "../bytes";
 import { newId } from "../ids";
 import { REPORTING_CURRENCY } from "../money";
 import { RELEASE } from "../release";
-import { migrateToCurrent, type Migration, MIGRATIONS } from "./migrate";
+import { migrateToCurrent, newAccountKey, type Migration, MIGRATIONS } from "./migrate";
 import {
   AUTO_LOCK_DEFAULT_MINUTES,
+  AUTO_LOCK_MAX_MINUTES,
+  AUTO_LOCK_MIN_MINUTES,
   CURRENT_SCHEMA_VERSION,
   NICKNAME_MAX_LENGTH,
   WORKSPACE_SCHEMA,
   type AuditAction,
+  type ImportMode,
   type WorkspaceDocument,
 } from "./schema";
 import { InvalidWorkspaceContentError, text, validateWorkspaceDocument } from "./validate";
@@ -51,7 +54,12 @@ export function createWorkspaceDocument(nickname: string = DEFAULT_HOUSEHOLD_NIC
     appVersion: RELEASE.version,
     household: { id: newId("household"), nickname: cleanNickname(nickname), reportingCurrency: REPORTING_CURRENCY, createdAt: at },
     persons: [],
-    settings: { autoLockMinutes: AUTO_LOCK_DEFAULT_MINUTES },
+    settings: { autoLockMinutes: AUTO_LOCK_DEFAULT_MINUTES, importMode: "automatic" },
+    accountKey: newAccountKey(),
+    accounts: [],
+    statements: [],
+    transactions: [],
+    csvLayouts: [],
     audit: [],
   };
   return appendAudit(doc, "workspace.created", "New empty workspace created.", now);
@@ -64,9 +72,21 @@ export function renameHousehold(doc: WorkspaceDocument, nickname: string, now: D
 }
 
 export function setAutoLockMinutes(doc: WorkspaceDocument, minutes: number, now: Date = new Date()): WorkspaceDocument {
-  const next = validateWorkspaceDocument({ ...doc, settings: { ...doc.settings, autoLockMinutes: minutes } });
-  if (next.settings.autoLockMinutes === doc.settings.autoLockMinutes) return doc;
-  return appendAudit(next, "settings.changed", `Auto-lock set to ${minutes} minutes.`, now);
+  if (!Number.isInteger(minutes) || minutes < AUTO_LOCK_MIN_MINUTES || minutes > AUTO_LOCK_MAX_MINUTES) {
+    throw new InvalidWorkspaceContentError(
+      "workspace.settings.autoLockMinutes",
+      `expected a whole number from ${AUTO_LOCK_MIN_MINUTES} to ${AUTO_LOCK_MAX_MINUTES}`,
+    );
+  }
+  if (minutes === doc.settings.autoLockMinutes) return doc;
+  return appendAudit({ ...doc, settings: { ...doc.settings, autoLockMinutes: minutes } }, "settings.changed", `Auto-lock set to ${minutes} minutes.`, now);
+}
+
+export function setImportMode(doc: WorkspaceDocument, mode: ImportMode, now: Date = new Date()): WorkspaceDocument {
+  if (mode !== "automatic" && mode !== "review") throw new InvalidWorkspaceContentError("workspace.settings.importMode", "expected automatic or review");
+  if (mode === doc.settings.importMode) return doc;
+  const label = mode === "automatic" ? "Import mode set to automatic." : "Import mode set to review before import.";
+  return appendAudit({ ...doc, settings: { ...doc.settings, importMode: mode } }, "settings.changed", label, now);
 }
 
 /** The document as it will be stored by a successful save. */

@@ -145,7 +145,36 @@ describe("strict validation of decrypted content (OWASP A08)", () => {
 });
 
 describe("migrations (PRD §2.3)", () => {
-  const v1 = () => clone(fresh());
+  /** A genuine data-version-1 document: the Phase 1 fields only. */
+  const v1 = () => {
+    const doc = clone(fresh()) as Record<string, unknown>;
+    for (const key of ["accountKey", "accounts", "statements", "transactions", "csvLayouts"]) delete doc[key];
+    doc.settings = { autoLockMinutes: 10 };
+    doc.schemaVersion = 1;
+    return doc;
+  };
+
+  it("upgrades a real version-1 workspace to version 2 without changing existing data", () => {
+    const original = v1();
+    const result = migrateToCurrent(original);
+    expect(result).toMatchObject({ fromVersion: 1, migrated: true });
+    const upgraded = validateWorkspaceDocument(result.document);
+    expect(upgraded.schemaVersion).toBe(2);
+    expect(upgraded.settings).toEqual({ autoLockMinutes: 10, importMode: "automatic" });
+    expect(upgraded.accounts).toEqual([]);
+    expect(upgraded.statements).toEqual([]);
+    expect(upgraded.transactions).toEqual([]);
+    expect(upgraded.csvLayouts).toEqual([]);
+    expect(upgraded.accountKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(upgraded.household).toEqual(original.household);
+    expect(upgraded.audit).toEqual(original.audit);
+  });
+
+  it("gives every upgraded workspace its own fingerprint key", () => {
+    const a = migrateToCurrent(v1()).document.accountKey;
+    const b = migrateToCurrent(v1()).document.accountKey;
+    expect(a).not.toBe(b);
+  });
 
   it("upgrades step by step through a registry and reports the original version", () => {
     const registry = {
@@ -181,6 +210,6 @@ describe("migrations (PRD §2.3)", () => {
   });
 
   it("current version needs no migration", () => {
-    expect(migrateToCurrent(v1()).migrated).toBe(false);
+    expect(migrateToCurrent(clone(fresh())).migrated).toBe(false);
   });
 });

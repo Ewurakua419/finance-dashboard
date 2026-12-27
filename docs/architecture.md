@@ -109,6 +109,30 @@ The controller is created only after hydration, so the pre-rendered static HTML 
 ### D15. Strict loading of untrusted workspace content
 After authenticated decryption, the JSON must pass a strict validator (`src/lib/workspace/validate.ts`). Unknown keys are refused, every field's type and range is checked, and values are copied into fresh objects, so no extra properties or prototypes reach the app. A newer data version is refused with an explanation, never half-opened. An older data version is upgraded by pure, tested migration steps, recorded in the audit trail, and must then be saved to a **new** file so the original is preserved (§2.3).
 
+### D16. Data version 2 (Phase 2)
+The workspace document gains `accounts`, `statements`, `transactions`, `csvLayouts`, an `accountKey` and the `importMode` setting. Version 1 files open through `migrateV1ToV2` (`src/lib/workspace/migrate.ts`), which adds empty collections and a fresh random account key. Like every migration, it is recorded in the audit trail and must then be saved to a new file. `tests/fixtures/workspace-v1.hfw` is frozen and must keep opening this way; `workspace-v2.hfw` is the new current-format fixture. The validator also checks relations: owners exist, account fingerprints and file hashes are unique, a statement's account has the same currency, imported rows point at their statement and account, and a duplicate link points at a counted row in the same account.
+
+### D17. Account identity without storing account numbers
+An account or card number from a file, or typed by the owner, becomes `{ fingerprint: HMAC-SHA256(accountKey, "account-number:v1:" + digits), last4 }` (`src/lib/ledger/identity.ts`). Only the account or card number is used, not the sort code, so a typed number matches the same number in an export. The full number exists in memory while one file is read, and is never stored, shown, logged or exported. Screens show "••1234".
+
+### D18. One import pipeline, format-neutral
+Reading a file (`readStatementFile`, async: hash, decode, parse) is separate from applying it (`importStatements`, pure and synchronous). Every reader produces the same `ParsedStatement`, so the Phase 3 PDF reader plugs into the same account matching, duplicate handling, checks and ledger. The account is decided in this order: the owner's choice, then the account-number fingerprint, then a unique nickname plus provider, then a new account from the number, then a new account from the template nickname. Otherwise the statement is "unassigned" with a reason. New accounts start with status "unknown" and no owner ("Owner not set yet"), so nothing about ownership is guessed. A batch is one undoable change. Files are applied in order, so a later file can match an account an earlier file created. A failing file is reported and skipped.
+
+### D19. CSV formats: the template and remembered layouts
+The app's own statement-data template (`src/lib/ledger/template.ts`, version 1) has 21 columns and a plain-text guide. Statement details may repeat on every row but must agree. Unknown columns are refused. Money in and Money out are mutually exclusive and positive. Any other bank CSV is matched to its columns once (the column-matching dialog), saved as a layout and recognised next time by its header row; headerless layouts are recognised by shape and a readable first row. Two **starter** layouts (Lloyds, HSBC) are built in and shown as *unverified* until the owner checks them against real exports locally. `.xlsx` import is Phase 9, as decided by the owner.
+
+### D20. Overlaps are linked, not deleted
+Every row of every file is stored. Within one account, rows are compared by date, amount and normalised description. A later statement's rows are linked (`duplicateOf`) to matching rows already shown, up to the number of matches, so two genuine identical payments in one statement both stay. Links are recomputed from scratch after every import, deletion or move, so deleting the earlier file brings its twins back. Statements are taken in import order (a stable sort on import time, then the order they were added); an earlier ID tiebreak made batch results depend on random IDs and was removed. Hidden rows are excluded from totals and can be shown on the Transactions screen.
+
+### D21. Imported rows are evidence
+Imported transactions are never edited and can't be deleted one by one. Removing them means deleting the whole statement, which keeps the statement checks honest (§4.6). Manual transactions can be added, with a warning when the same account already has one on that date for that amount, and deleted. Statement checks (`src/lib/ledger/checks.ts`) compare money in, money out, the closing balance and the running balance separately. A check whose inputs the file didn't give is "not available", never a pass. Credit cards, loans and mortgages use the amount-owed convention. The full reconciliation view is Phase 4; Phase 3 is PDF import (order changed by the owner on 26/12/2026).
+
+### D22. Undo
+`SessionController.apply(label, change)` applies a pure document change and keeps up to 20 earlier versions in memory. `undo()` puts back the records and settings, but keeps the audit trail append-only (it adds "Undid: …") and keeps the save details, so undoing after a save never rewinds the save history. Locking drops the undo history, because undo copies are decrypted data.
+
+### D23. iCloud development folders
+The project folder is in iCloud Drive. iCloud skips names ending in `.nosync`, so `node_modules` and `.next` are symlinks to `node_modules.nosync` and `.next.nosync` (`scripts/icloud-nosync.mjs`, run by `npm run setup`). Without this, iCloud created `routes.d 2.ts` duplicates inside `.next` and the typecheck hung on one that iCloud had evicted from the disk. Next.js's `distDir` option is not a fix: with static export it moves the exported app, not the build cache. On Windows and outside iCloud the script does nothing.
+
 ## Build pipeline
 
 `npm run build` runs:

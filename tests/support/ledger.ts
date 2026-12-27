@@ -1,0 +1,48 @@
+/**
+ * Shared helpers for ledger tests: a fresh synthetic workspace, a one-call
+ * file import that goes through the same read → identity → import steps as
+ * the Statements screen, and a strict validity check used after every change.
+ */
+import { expect } from "vitest";
+import type { Id } from "../../src/lib/ids";
+import { identityFor, importStatements, readStatementFile, type ImportResult, type KnownLayout } from "../../src/lib/ledger";
+import { createWorkspaceDocument, validateWorkspaceDocument, type WorkspaceDocument } from "../../src/lib/workspace";
+import { bytes } from "../synthetic/csv-statements";
+
+export const T0 = new Date("2026-12-26T10:00:00.000Z");
+export const later = (minutes: number) => new Date(T0.getTime() + minutes * 60_000);
+
+export function freshDoc(): WorkspaceDocument {
+  return createWorkspaceDocument("SYNTHETIC test household", T0);
+}
+
+/** The document must pass the strict validator exactly as it would be saved. */
+export function expectValid(doc: WorkspaceDocument): WorkspaceDocument {
+  const reread = validateWorkspaceDocument(JSON.parse(JSON.stringify(doc)));
+  expect(reread).toEqual(doc);
+  return doc;
+}
+
+export interface ImportFile {
+  readonly name: string;
+  readonly text: string;
+  readonly chosen?: Id<"account"> | null;
+  readonly layout?: KnownLayout;
+}
+
+/** Read and import files as one batch, as the Statements screen does. */
+export async function importFiles(doc: WorkspaceDocument, files: readonly ImportFile[], now = T0): Promise<{ doc: WorkspaceDocument; results: ImportResult[] }> {
+  const requests = [];
+  for (const file of files) {
+    const read = await readStatementFile(doc, file.name, bytes(file.text), file.layout ?? null);
+    if (read.outcome.kind !== "parsed") throw new Error(`${file.name} was not parsed: ${read.outcome.kind} ${"message" in read.outcome ? read.outcome.message : ""}`);
+    requests.push({ fileName: file.name, sha256: read.sha256, parsed: read.outcome.parsed, identity: await identityFor(doc, read.outcome.parsed), chosenAccountId: file.chosen ?? null });
+  }
+  const result = importStatements(doc, requests, now);
+  expectValid(result.doc);
+  return result;
+}
+
+export function counted(doc: WorkspaceDocument) {
+  return doc.transactions.filter((t) => t.duplicateOf === null);
+}

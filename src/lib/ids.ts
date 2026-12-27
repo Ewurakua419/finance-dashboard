@@ -29,6 +29,7 @@ export const ID_KINDS = {
   assumptionPack: "pack",
   report: "rpt",
   reviewIssue: "iss",
+  csvLayout: "lay",
   audit: "aud",
 } as const;
 

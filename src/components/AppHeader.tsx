@@ -2,6 +2,8 @@ import Link from "next/link";
 
 const NAV_ITEMS = [
   { href: "/", label: "Overview" },
+  { href: "/accounts/", label: "Statements & accounts" },
+  { href: "/transactions/", label: "Transactions" },
   { href: "/security/", label: "Security, privacy and release information" },
 ] as const;
 

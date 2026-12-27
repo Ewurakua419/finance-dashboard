@@ -2,8 +2,8 @@
 node_modules
 node_modules.nosync/
 
-# Next.js build output
-.next/
+# Next.js build output (.next is a symlink to .next.nosync inside iCloud Drive, so no trailing slash)
+.next
 .next.nosync/
 out/
 next-env.d.ts

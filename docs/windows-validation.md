@@ -65,6 +65,24 @@ If check 16 fails, also record:
 - what `window.showSaveFilePicker` returns in the Tauri app. Temporarily set `devtools: true` in a **local, uncommitted** copy of `tauri.conf.json` to see it;
 - the WebView2 runtime version (`edge://version` inside a WebView2 app, or Windows **Settings → Apps → Installed apps → Microsoft Edge WebView2 Runtime**).
 
+## Phase 2 checks: statements, accounts and transactions
+
+Do checks 18–27 with **made-up files** first: download the blank template from the app and fill in a few invented rows. Then do check 28 with your **real** Lloyds and HSBC CSV exports. Real files stay on your computer: never send them, or screenshots of them, to anyone.
+
+| # | Check | Expected |
+|---|---|---|
+| 18 | **Statements & accounts → Download blank template** and **Template guide** | Two files download: `statement-data-template-v1.csv` (header row only) and the guide. Opening the template in Excel shows the columns and no data |
+| 19 | Fill in 3–5 invented rows plus the statement totals, save as CSV, then **Upload statements** | "N new transactions. Account: new account …". The statement shows "Imported and checked"; **Details** shows four "Agrees" results |
+| 20 | Upload the same file again | "…has already been uploaded. No new transactions were added." |
+| 21 | Change one total in the file by £1, save under a new name, upload | "Imported with problems". Details shows which total doesn't agree. Money in and money out are listed separately |
+| 22 | **Drag** two files onto the upload area at once | Both are processed, each with its own result line |
+| 23 | Select a statement → **Delete selected** → confirm, then **Undo** | The statement and its transactions disappear, then come back |
+| 24 | **Add a person** twice, then **Change** the account and tick both owners | The account shows "Joint: A and B" |
+| 25 | **Transactions → Add a transaction** with the same date and amount as an existing one | "This might already be recorded" appears with the matching row, and **Add anyway** adds it |
+| 26 | Filter Transactions by account and by month | The list and the Money in / Money out totals change to match |
+| 27 | **Save**, close, reopen with the passphrase | Statements, accounts, people and transactions are all still there |
+| 28 | **Real files (owner only):** upload a real Lloyds CSV and a real HSBC CSV export | Write down only: did the file import, how many rows, any "couldn't be read" reasons, did the account match, did the totals agree with the paper statement. **Do not record any figures, descriptions or account numbers here.** If a starter layout misreads, use **Change column matching** and note which columns were wrong |
+
 ## Record the results
 
 | Item | Value |

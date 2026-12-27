@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from "vitest";
 import { FakeGateway, ManualClock } from "../../../tests/support/fake-gateway";
 import { toBytes, utf8Decode, utf8Encode } from "../bytes";
 import { decryptWithPassphrase, deriveMasterKey, encryptWorkspace, newKdfParams } from "../crypto/workspace-cipher";
-import { createWorkspaceDocument, encodeDocument } from "../workspace";
+import { ChangeError, addPerson } from "../ledger";
+import { createWorkspaceDocument, encodeDocument, renameHousehold } from "../workspace";
 import { SessionController, type SessionSnapshot } from "./controller";
 import { SAVE_FAILURE_MESSAGES, WRONG_PASSPHRASE_MESSAGE, WRONG_UNLOCK_MESSAGE } from "./messages";
 
@@ -299,7 +300,7 @@ describe("opening a workspace", () => {
     await session.chooseFileToOpen();
     expect(await session.completeOpen(PASS)).toMatchObject({ ok: false, message: /contents aren't valid/ });
 
-    const newer = { ...JSON.parse(utf8Decode(encodeDocument(createWorkspaceDocument()))), schemaVersion: 2 };
+    const newer = { ...JSON.parse(utf8Decode(encodeDocument(createWorkspaceDocument()))), schemaVersion: 3 };
     gateway.nextOpen = { name: "newer.hfw", bytes: await encryptWorkspace(utf8Encode(JSON.stringify(newer)), master) };
     await session.chooseFileToOpen();
     expect(await session.completeOpen(PASS)).toMatchObject({ ok: false, message: /newer version/ });
@@ -437,5 +438,82 @@ describe("production key strength end to end", () => {
     await reopened.chooseFileToOpen();
     expect(await reopened.completeOpen(PASS)).toEqual({ ok: true });
     expect(asOpen(reopened.getSnapshot()).document.household.nickname).toBe("Production");
+  });
+});
+
+describe("changes and undo (Phase 2)", () => {
+  const person = (name: string) => (doc: Parameters<typeof addPerson>[0], now: Date) => ({ doc: addPerson(doc, { nickname: name, role: "adult" }, now).doc, value: name });
+
+  it("applies a change, returns its value, and undoes it with an audit entry", async () => {
+    const { session, snap } = await created();
+    const result = session.apply("Add SYNTHETIC Sam", person("SYNTHETIC Sam"));
+    expect(result).toEqual({ ok: true, value: "SYNTHETIC Sam" });
+    expect(asOpen(snap()).document.persons).toHaveLength(1);
+    expect(asOpen(snap()).undoLabel).toBe("Add SYNTHETIC Sam");
+    expect(asOpen(snap()).dirty).toBe(true);
+    expect(session.undo()).toEqual({ ok: true });
+    const doc = asOpen(snap()).document;
+    expect(doc.persons).toEqual([]);
+    expect(doc.audit.at(-1)).toMatchObject({ action: "change.undone", detail: "Undid: Add SYNTHETIC Sam" });
+    expect(doc.audit.some((e) => e.action === "person.added")).toBe(true);
+    expect(asOpen(snap()).undoLabel).toBeNull();
+    expect(session.undo()).toEqual({ ok: false, message: "There is nothing to undo." });
+  });
+
+  it("returns owner-facing messages for refused changes and changes nothing", async () => {
+    const { session, snap } = await created();
+    const before = asOpen(snap()).document;
+    expect(session.apply("x", () => { throw new ChangeError("Plain message."); })).toEqual({ ok: false, message: "Plain message." });
+    expect(session.apply("x", (doc) => ({ doc: renameHousehold(doc, "   "), value: null })).ok).toBe(false);
+    expect(asOpen(snap()).document).toBe(before);
+    expect(asOpen(snap()).undoLabel).toBeNull();
+    expect(() => session.apply("x", () => { throw new TypeError("bug"); })).toThrow(TypeError);
+  });
+
+  it("a change that alters nothing, or has no label, is not undoable", async () => {
+    const { session, snap } = await created();
+    expect(session.apply("noop", (doc) => ({ doc, value: 1 }))).toEqual({ ok: true, value: 1 });
+    // eslint-disable-next-line prefer-spread -- SessionController.apply, not Function.prototype.apply
+    session.apply(null, person("SYNTHETIC Alex"));
+    expect(asOpen(snap()).undoLabel).toBeNull();
+  });
+
+  it("undo after a save keeps the save details and audit trail", async () => {
+    const { session, snap } = await created();
+    session.apply("Add SYNTHETIC Sam", person("SYNTHETIC Sam"));
+    expect(await session.save()).toEqual({ ok: true });
+    const saved = asOpen(snap()).document;
+    session.undo();
+    const doc = asOpen(snap()).document;
+    expect(doc.persons).toEqual([]);
+    expect(doc.saveCount).toBe(saved.saveCount);
+    expect(doc.savedAt).toBe(saved.savedAt);
+    expect(doc.audit.slice(0, saved.audit.length)).toEqual(saved.audit);
+    expect(asOpen(snap()).dirty).toBe(true);
+  });
+
+  it("keeps at most 20 undo steps, and drops them on lock", async () => {
+    const { session, snap } = await created();
+    for (let i = 0; i < 25; i++) session.apply(`Add ${i}`, person(`SYNTHETIC ${i}`));
+    let undone = 0;
+    while (session.undo().ok) undone++;
+    expect(undone).toBe(20);
+    expect(asOpen(snap()).document.persons).toHaveLength(5);
+    session.apply("Add again", person("SYNTHETIC again"));
+    await session.lock();
+    expect(await session.unlock(PASS)).toEqual({ ok: true });
+    expect(asOpen(snap()).undoLabel).toBeNull();
+  });
+
+  it("refuses changes with no workspace open", () => {
+    const { session } = setup();
+    expect(session.apply("x", (doc) => ({ doc, value: null }))).toEqual({ ok: false, message: "No workspace is open." });
+    expect(session.undo()).toEqual({ ok: false, message: "No workspace is open." });
+  });
+
+  it("sets the import mode", async () => {
+    const { session, snap } = await created();
+    expect(session.setImportMode("review")).toEqual({ ok: true });
+    expect(asOpen(snap()).document.settings.importMode).toBe("review");
   });
 });

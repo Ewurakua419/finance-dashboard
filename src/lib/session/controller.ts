@@ -26,6 +26,7 @@ import {
   parseHeader,
   type MasterKey,
 } from "../crypto/workspace-cipher";
+import { ChangeError } from "../ledger/errors";
 import { assessPassphrase } from "../passphrase/strength";
 import {
   type FileGateway,
@@ -47,6 +48,8 @@ import {
   markSaved,
   renameHousehold,
   setAutoLockMinutes,
+  setImportMode,
+  type ImportMode,
   type Migration,
   type WorkspaceDocument,
 } from "../workspace";
@@ -85,7 +88,10 @@ export type SaveStatus =
   | { readonly kind: "cancelled"; readonly at: string }
   | { readonly kind: "failed"; readonly at: string; readonly reason: SaveFailureReason; readonly message: string };
 
-export type BusyKind = "creating" | "saving" | "opening" | "unlocking" | "locking" | "changing-passphrase";
+export type BusyKind = "creating" | "saving" | "opening" | "unlocking" | "locking" | "changing-passphrase" | "importing";
+
+/** How many changes can be undone in one session. Undo copies live in memory only and are dropped on lock. */
+export const MAX_UNDO = 20;
 export type LockReason = "manual" | "inactivity";
 
 export interface PendingOpen {
@@ -110,6 +116,8 @@ export type SessionSnapshot =
       readonly migratedFrom: number | null;
       /** A download is awaiting confirmation by reopening. */
       readonly awaitingDownloadConfirmation: boolean;
+      /** Description of the change Undo would reverse, if any. */
+      readonly undoLabel: string | null;
     }
   | {
       readonly kind: "locked";
@@ -122,9 +130,13 @@ export type SessionSnapshot =
     };
 
 export type ActionResult = { readonly ok: true } | { readonly ok: false; readonly message: string };
+export type ValueResult<T> = { readonly ok: true; readonly value: T } | { readonly ok: false; readonly message: string };
+
+/** A change to the document that also returns a value (for example the new record). */
+export type DocumentChange<T> = (doc: WorkspaceDocument, now: Date) => { doc: WorkspaceDocument; value: T };
 
 const OK: ActionResult = { ok: true };
-const fail = (message: string): ActionResult => ({ ok: false, message });
+const fail = (message: string): { readonly ok: false; readonly message: string } => ({ ok: false, message });
 
 export interface SessionOptions {
   gateway: FileGateway;
@@ -147,6 +159,8 @@ interface OpenState {
   mustSaveToNewFile: boolean;
   migratedFrom: number | null;
   lastDownload: { sha256: string; revision: number; saved: WorkspaceDocument; fileName: string } | null;
+  /** Previous documents for Undo, newest last. Plaintext: never kept while locked. */
+  undo: Array<{ label: string; doc: WorkspaceDocument }>;
 }
 
 interface LockedState {
@@ -154,7 +168,7 @@ interface LockedState {
   reason: LockReason;
   error: string | null;
   /** Everything except the decrypted document, the key and any pending download check. */
-  context: Omit<OpenState, "doc" | "master" | "lastDownload">;
+  context: Omit<OpenState, "doc" | "master" | "lastDownload" | "undo">;
 }
 
 function suggestedFileName(doc: WorkspaceDocument): string {
@@ -233,6 +247,7 @@ export class SessionController {
         mustSaveToNewFile: o.mustSaveToNewFile,
         migratedFrom: o.migratedFrom,
         awaitingDownloadConfirmation: o.lastDownload !== null && o.lastDownload.revision === o.revision,
+        undoLabel: o.undo.at(-1)?.label ?? null,
       };
     }
     if (this.locked) {
@@ -288,6 +303,7 @@ export class SessionController {
         mustSaveToNewFile: false,
         migratedFrom: null,
         lastDownload: null,
+        undo: [],
       });
       return OK;
     });
@@ -300,22 +316,63 @@ export class SessionController {
     this.recordActivity();
   }
 
-  private update(change: (doc: WorkspaceDocument) => WorkspaceDocument): ActionResult {
+  private update(change: (doc: WorkspaceDocument) => WorkspaceDocument, undoLabel: string | null = null): ActionResult {
+    const result = this.change<null>((doc) => ({ doc: change(doc), value: null }), undoLabel);
+    return result.ok ? OK : result;
+  }
+
+  private change<T>(change: (doc: WorkspaceDocument) => { doc: WorkspaceDocument; value: T }, undoLabel: string | null): ValueResult<T> {
     if (!this.open) return fail("No workspace is open.");
     if (this.busy) return fail(BUSY_MESSAGE);
-    let next: WorkspaceDocument;
+    let result: { doc: WorkspaceDocument; value: T };
     try {
-      next = change(this.open.doc);
+      result = change(this.open.doc);
     } catch (error) {
       if (error instanceof InvalidWorkspaceContentError) return fail(`Not saved: ${error.message.split(": ").at(-1)}.`);
+      if (error instanceof ChangeError) return fail(error.message);
       throw error;
     }
-    if (next !== this.open.doc) {
-      this.open.doc = next;
+    if (result.doc !== this.open.doc) {
+      if (undoLabel !== null) {
+        this.open.undo.push({ label: undoLabel, doc: this.open.doc });
+        if (this.open.undo.length > MAX_UNDO) this.open.undo.shift();
+      }
+      this.open.doc = result.doc;
       this.open.revision += 1;
       this.emit();
     }
+    return { ok: true, value: result.value };
+  }
+
+  /**
+   * Apply a change to the workspace (records, imports, deletions). Owner-facing
+   * problems are returned as messages; nothing changes unless the whole change
+   * succeeds. With a label, the change can be undone.
+   */
+  apply<T>(label: string | null, change: DocumentChange<T>): ValueResult<T> {
+    return this.change((doc) => change(doc, this.clock.now()), label);
+  }
+
+  /** Reverse the most recent undoable change. The undo itself is recorded in the audit trail. */
+  undo(): ActionResult {
+    const o = this.open;
+    if (!o) return fail("No workspace is open.");
+    if (this.busy) return fail(BUSY_MESSAGE);
+    const last = o.undo.pop();
+    if (!last) return fail("There is nothing to undo.");
+    // Records and settings go back; the audit trail stays append-only and save
+    // details (saved at, save count) stay current, so undoing after a save
+    // never rewinds the history of what was saved.
+    const current = o.doc;
+    const restored: WorkspaceDocument = { ...last.doc, audit: current.audit, savedAt: current.savedAt, saveCount: current.saveCount, appVersion: current.appVersion };
+    o.doc = appendAudit(restored, "change.undone", `Undid: ${last.label}`.slice(0, 500), this.clock.now());
+    o.revision += 1;
+    this.emit();
     return OK;
+  }
+
+  setImportMode(mode: ImportMode): ActionResult {
+    return this.update((doc) => setImportMode(doc, mode, this.clock.now()));
   }
 
   renameHousehold(nickname: string): ActionResult {
@@ -530,6 +587,7 @@ export class SessionController {
         mustSaveToNewFile: migrated,
         migratedFrom: migrated ? decoded.fromVersion : null,
         lastDownload: null,
+        undo: [],
       });
       return OK;
     });
@@ -597,6 +655,8 @@ export class SessionController {
           migratedFrom: o.migratedFrom,
         },
       };
+      // Undo copies are plaintext documents: drop them on lock.
+      o.undo = [];
       this.open = null;
       this.pending = null;
       this.stopTimer();
@@ -617,7 +677,7 @@ export class SessionController {
         l.error = WRONG_UNLOCK_MESSAGE;
         return fail(WRONG_UNLOCK_MESSAGE);
       }
-      this.replaceSession({ ...l.context, doc, master, lastDownload: null });
+      this.replaceSession({ ...l.context, doc, master, lastDownload: null, undo: [] });
       return OK;
     });
   }

@@ -17,6 +17,7 @@ const open = (over: Partial<Extract<SessionSnapshot, { kind: "open" }>>): Sessio
   mustSaveToNewFile: false,
   migratedFrom: null,
   awaitingDownloadConfirmation: false,
+  undoLabel: null,
   ...over,
 });
 const d = (s: SessionSnapshot) => describeStatus(s, "Europe/London");
