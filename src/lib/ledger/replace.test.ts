@@ -9,7 +9,7 @@ import { hsbcCard, joint, lloyds, templateStatement, type Row, type StatementSpe
 import type { Id } from "../ids";
 import { confirmMatches, dismissSuggestion, linkTransactions, setTreatment, unlinkMatch } from "../reconcile";
 import type { Transaction, WorkspaceDocument } from "../workspace/schema";
-import { replaceStatement } from "./import";
+import { describeResult, replaceStatement } from "./import";
 
 const file = (name: string, spec: StatementSpec) => ({ name, text: templateStatement(spec) });
 
@@ -30,7 +30,7 @@ const row = (doc: WorkspaceDocument, description: string): Transaction => {
 };
 
 async function setUp() {
-  let doc = (await importFiles(freshDoc(), [file("card.csv", CARD), file("lloyds.csv", lloyds(LLOYDS_ROWS))])).doc;
+  const doc = (await importFiles(freshDoc(), [file("card.csv", CARD), file("lloyds.csv", lloyds(LLOYDS_ROWS))])).doc;
   const statement = doc.statements.find((s) => s.fileName === "lloyds.csv");
   if (!statement) throw new Error("no statement");
   return { doc, oldId: statement.id };
@@ -38,7 +38,9 @@ async function setUp() {
 
 describe("replaceStatement", () => {
   it("swaps in the corrected file and carries the owner's choices and confirmed matches", async () => {
-    let { doc, oldId } = await setUp();
+    const setup = await setUp();
+    const oldId = setup.oldId;
+    let doc = setup.doc;
     const link = doc.links[0];
     if (!link) throw new Error("expected an automatic match");
     doc = confirmMatches(doc, [link.id], later(1));
@@ -61,7 +63,9 @@ describe("replaceStatement", () => {
   });
 
   it("drops a kept match whose row changed in the corrected file, and says so", async () => {
-    let { doc, oldId } = await setUp();
+    const setup = await setUp();
+    const oldId = setup.oldId;
+    let doc = setup.doc;
     doc = confirmMatches(doc, doc.links.map((l) => l.id), later(1));
     const changed = LLOYDS_ROWS.map((r) => (r.description === "HSBC CREDIT CARD" ? { ...r, out: "499.00" } : r));
     const { doc: next, result } = replaceStatement(doc, oldId, await readRequest(doc, file("fixed.csv", lloyds(changed))), later(2));
@@ -82,7 +86,9 @@ describe("replaceStatement", () => {
   });
 
   it("keeps an owner's link, and the first link wins when the import also matched the same row", async () => {
-    let { doc, oldId } = await setUp();
+    const setup = await setUp();
+    const oldId = setup.oldId;
+    let doc = setup.doc;
     const link = doc.links[0];
     if (!link) throw new Error("expected a match");
     doc = unlinkMatch(doc, link.id, later(1));
@@ -159,5 +165,16 @@ describe("replaceStatement", () => {
     expect(result).toMatchObject({ kind: "replaced", kept: 1 });
     expect(next.statements).toHaveLength(1);
     expect(counted(next)).toHaveLength(2);
+  });
+
+  it("describes each import result in one plain line", () => {
+    const base = { kind: "imported" as const, fileName: "a.csv", statementId: "stmt_x" as Id<"statement">, accountId: "acct_x" as never, accountText: "SYNTHETIC current", accountCreated: true, unassignedReason: null };
+    expect(describeResult({ ...base, added: 1, duplicates: 2, skipped: 1 })).toBe("a.csv: 1 new transaction, 2 already in your records (not counted twice), 1 row could not be read. Account: new account SYNTHETIC current.");
+    expect(describeResult({ ...base, accountCreated: false, added: 3, duplicates: 0, skipped: 2 })).toBe("a.csv: 3 new transactions, 2 rows could not be read. Account: SYNTHETIC current.");
+    expect(describeResult({ ...base, accountId: null, unassignedReason: "Choose the account.", added: 0, duplicates: 0, skipped: 0 })).toBe("a.csv: 0 new transactions. Account: no account yet: Choose the account.");
+    expect(describeResult({ ...base, accountId: null, added: 1, duplicates: 0, skipped: 0 })).toBe("a.csv: 1 new transaction. Account: no account yet.");
+    expect(describeResult({ kind: "already-imported", fileName: "b.csv", statementId: base.statementId, earlierFileName: "b.csv" })).toBe("b.csv has already been uploaded. No new transactions were added.");
+    expect(describeResult({ kind: "already-imported", fileName: "c.csv", statementId: base.statementId, earlierFileName: "b.csv" })).toBe("c.csv is identical to b.csv, which has already been uploaded. No new transactions were added.");
+    expect(describeResult({ kind: "failed", fileName: "d.csv", message: "No." })).toBe("d.csv: No.");
   });
 });

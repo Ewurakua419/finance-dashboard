@@ -32,6 +32,7 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
   const [countsAs, setCountsAs] = useState<CountsAs>("all");
   const [bulkTreatment, setBulkTreatment] = useState<string>("");
   const busy = session.busy !== null;
@@ -79,7 +80,8 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
   function apply(label: string, change: Parameters<NonNullable<typeof controller>["apply"]>[1], done: string | null = null): boolean {
     if (!controller) return false;
     const result = controller.apply(label, change);
-    setMessage(result.ok ? done : result.message);
+    setMessage(result.ok ? null : result.message);
+    setNotice(result.ok ? done : null);
     return result.ok;
   }
 
@@ -245,6 +247,7 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
           )}
         </div>
         {message && <p className="form-error" role="alert" data-testid="transactions-message">{message}</p>}
+        {notice && !message && <p className="field-note" role="status" data-testid="transactions-notice">{notice}</p>}
         {doc.transactions.length === 0 ? (
           <p className="muted" data-testid="no-transactions">No transactions yet. Upload a statement on the Statements &amp; accounts page, or add one by hand.</p>
         ) : (

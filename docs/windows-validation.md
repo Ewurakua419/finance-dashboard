@@ -107,6 +107,24 @@ Make the invented PDFs first: `npm run synthetic:pdfs` writes 12 SYNTHETIC state
 | 44 | **Real files:** an HSBC credit-card PDF, and if you have one, an older statement from a different year | Record the same, plus: dates in the right year? repayment notice read as expected-only? |
 | 45 | **Real files:** anything that misreads | Use **Layout report**, read it fully, and only if you are happy that it shows nothing private, send it to me. Otherwise describe the problem in words |
 
+## Phase 4 checks: reconciliation
+
+Use invented files only. A quick way to make them is `npm run synthetic:pdfs` for cards, plus two small CSVs in the statement-data template (**Download template** on Statements & accounts). Use a card with £300 and £200 purchases and a "PAYMENT RECEIVED - THANK YOU" credit of £500. Use a current account (fake number `99990001`) with a salary and a £500 "HSBC CREDIT CARD" direct debit two days earlier. Record outcomes only.
+
+| # | Check | Expected |
+|---|---|---|
+| 46 | Upload the card CSV and the current-account CSV together | A notice: "1 payment matched automatically between your accounts. It is counted once, as card repayment…", with **Looks right: keep it** and **Review or change** |
+| 47 | **Looks right: keep it**, then **Overview** | Household money: Spending £500.00, Income £0.00, "Moved between your accounts… Card repayments: £500.00". Switching **Date by** to Posting date keeps the figures |
+| 48 | Undo, upload again, then **Review or change** → **Not a match** | The match goes; both rows show under "Other side not found yet", and Overview shows them apart, not as spending or income |
+| 49 | **Transactions** → Counts as "Other side not found yet" → tick both → **Link as one payment between my accounts** | "Linked as one payment…" (not an error). The rows say "Matched with …". **Undo** reverses it in one step |
+| 50 | Upload a statement whose printed totals are £50 more than its rows on both sides (closing balance still agrees) | Comments: "extracted credits differ by £50.00 (less read than reported)" and the same for debits; "1 statement to check" → Reconciliation lists it as **Needs reconciliation**; **Details** shows each check separately and never nets them |
+| 51 | **Export XLSX**, **Export PDF**, **Export CSV** | Each first shows the privacy warning; files are named `StatementReconciliation_YYYY-MM-DD.*`. The XLSX opens in Excel with three sheets, a frozen header and filters, numbers as numbers and dates as dates, and no formulas. The PDF opens in Edge with "Page 1 of 1" and the minus signs printed as "-". No full account number appears in any file |
+| 52 | **Exchange rates** tab: add EUR → GBP 0.86; upload a EUR statement with a transfer that is about £500 at that rate | Shown as a suggestion "close at your exchange rate", never linked automatically |
+| 53 | **Card repayments** tab with `04-card-full-balance.pdf` | The scheduled repayment shows as pending (the minimum payment isn't added); after the paying account's statement with the debit is uploaded it shows **Paid** |
+| 54 | Reconciliation tabs with the keyboard only | Arrow keys, Home and End move between tabs; the address ends in `#statements`, `#matches`, `#repayments` or `#rates` |
+| 55 | With the network **off**, repeat 46 and 51 | Both work the same |
+| 56 | **Real files (owner only):** a month of real Lloyds and HSBC card statements | Record only: was the card repayment matched automatically, suggested or not found? Is spending counted once? Does each statement reconcile (Agrees / Doesn't agree / Not available per check)? |
+
 ## Record the results
 
 | Item | Value |

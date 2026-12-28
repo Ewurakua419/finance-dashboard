@@ -389,7 +389,7 @@ export function describeResult(result: ImportResult): string {
       const where = result.accountId
         ? `${result.accountCreated ? "new account " : ""}${result.accountText}`
         : `no account yet${result.unassignedReason ? `: ${result.unassignedReason}` : ""}`;
-      return `${result.fileName}: ${parts.join(", ")}. Account: ${where}.`;
+      return `${result.fileName}: ${parts.join(", ")}. Account: ${where.replace(/[.!?]$/, "")}.`;
     }
   }
 }

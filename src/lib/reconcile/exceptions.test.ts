@@ -109,6 +109,30 @@ describe("awkward statements", () => {
   });
 });
 
+describe("more awkward statements", () => {
+  it("one running break from a row read with the wrong sign, a one-day overlap and two unreadable rows", async () => {
+    let d = freshDoc();
+    const first = lloyds([{ date: "2026-07-02", description: "SYNTHETIC JULY", out: "1.00" }], { start: "2026-07-01", end: "2026-07-31" });
+    const second = lloyds(
+      [
+        { date: "2026-08-02", description: "SYNTHETIC OUT", out: "10.00", balance: "90.00" },
+        { date: "2026-08-03", description: "SYNTHETIC REFUND READ AS OUT", out: "10.00", balance: "100.00" },
+        { date: "2026-08-04", description: "SYNTHETIC BAD 1", out: "one" },
+        { date: "2026-08-05", description: "SYNTHETIC BAD 2", out: "two" },
+      ],
+      { start: "2026-07-31", end: "2026-08-31" },
+    );
+    d = (await importFiles(d, [{ name: "july.csv", text: templateStatement(first) }])).doc;
+    d = (await importFiles(d, [{ name: "august.csv", text: templateStatement(second) }], later(1))).doc;
+    const r = reconcileStatements(d).find((x) => x.statement.fileName === "august.csv");
+    expect(r?.running).toMatchObject({ status: "fail", mismatches: 1 });
+    expect(r?.localisation.reason).toBe("One printed running balance doesn't follow from the row before; each point is shown.");
+    expect(r?.localisation.candidates[0]?.reason).toContain("may have been read with the wrong sign");
+    expect(r?.comments).toEqual(expect.arrayContaining(["1 running balance doesn't follow (first at row 3)", "2 rows couldn't be read", "Overlaps the previous statement by 1 day; rows already recorded aren't counted twice"]));
+    expect(reconciliationCounts(reconcileStatements(d)).byCurrency).toEqual([{ currency: "GBP", creditIssues: 0, debitIssues: 0, closingIssues: 0, runningIssues: 1 }]);
+  });
+});
+
 describe("exports of awkward statements", () => {
   it("report rows say Unassigned, the period basis and where the running balance broke", () => {
     const rows = reportRows(list);

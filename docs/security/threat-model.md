@@ -157,6 +157,19 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | Sharing statement details to get a layout fixed | Redacted layout report: digits → 9, unknown words → X's, no file name; the owner reviews it before saving (D30) | ✅ tested (`layout-report.test.ts`, e2e) |
 | Scanned page holds more than text recognition can read reliably | Mean confidence is recorded and shown; the statement checks flag mismatches | 🟡 owner validation on real scans pending |
 
+### Phase 4 additions: reconciliation, matching and exports
+| Threat here | Control | Status |
+|---|---|---|
+| Money counted twice, or a card repayment counted as income (integrity of the household totals) | Internal treatments are counted on the paying side only; card credits are never income; one side of a probable transfer whose other side is missing is held apart as unresolved; I-4 checks £500 of card spending plus a £500 repayment gives exactly £500 spending and £0 income (D32) | ✅ tested (`matching.test.ts` I-4, e2e) |
+| A wrong automatic match hides spending | Automatic links need strong evidence on both sides and must be the only candidate for both rows. Equal-amount candidates are never resolved automatically. Every automatic match is announced and can be undone or replaced, "Not a match" is remembered, and links that stop being true are removed on every change (D33) | ✅ tested |
+| A tampered or damaged workspace links rows so that money disappears | Strict v4 validation: each leg exists, is counted, has an account and the right sign. A row can be in only one match, the two sides are on different accounts, and in one currency they total the same. Otherwise the whole file is refused (D39) | ✅ tested (`version4.test.ts`: 38 rejection cases plus the whole-file and cross-currency ones) |
+| Exchange rates used to make a false match | Owner-entered rates only. Never fetched, never used to link automatically, exact arithmetic, 3% tolerance, and claimed as evidence only when they really bring the totals within it (D34) | ✅ tested |
+| Discrepancies hidden by netting | Credit and debit checked independently, closing separately; never added across directions, statements or currencies; missing totals are "Not available", never zero (D35) | ✅ tested (`statements.test.ts` PRD £50 example) |
+| Exports leak account numbers or open outside the encryption boundary | Any run of 6+ digits in file names and descriptions becomes ••last4. A privacy confirmation is shown before every export and the PDF and XLSX carry the same note. Each export is in the audit log | ✅ tested (report tests; e2e checks the warning) · 🟡 the exported file itself is not encrypted, by design |
+| Formula or script injection through a statement description in an export | CSV cells starting with = + - @ tab or CR are prefixed with an apostrophe; XLSX uses inline strings and never writes a formula; the PDF writer escapes `( ) \` and writes no JavaScript, actions, links, URIs or embedded files (D37) | ✅ tested (report tests check for `<f>`, `/JS`, `/OpenAction`, `/URI`, `/Launch`, `/EmbeddedFile`) |
+| A new third-party library for spreadsheets or PDFs (supply chain) | None added: the zip, XLSX and PDF writers are written in the app; the offline check allows only the Office Open XML namespace identifiers they need (D37, D8) | ✅ |
+| A corrected file replaces the wrong account's statement | `replaceStatement` refuses a file whose account number belongs to another account or isn't this account's; it imports before deleting, so a failure changes nothing; one undo restores all (D38) | ✅ tested (`replace.test.ts`) |
+
 ## 4. Residual risks explained to the owner
 
 - An offline app cannot protect an unlocked session, a compromised Windows account or malware on the device.

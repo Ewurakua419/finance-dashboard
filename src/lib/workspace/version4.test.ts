@@ -98,6 +98,35 @@ describe("version 4 workspace", () => {
     reject(raw, path);
   });
 
+  const acct = (raw: Raw, n = 0) => (raw as unknown as { accounts: Json[] }).accounts[n] as Json;
+  const stmt = (raw: Raw, n = 0) => (raw as unknown as { statements: Json[] }).statements[n] as Json;
+
+  it.each<[string, (raw: Raw) => void, RegExp]>([
+    ["a wrong schema name", (raw) => void ((raw as Json).schema = "other-app"), /not a Household Finance workspace/],
+    ["a household name that isn't text", (raw) => void (((raw as Json).household as Json).nickname = 5), /household\.nickname: expected text/],
+    ["a household name with outer spaces", (raw) => void (((raw as Json).household as Json).nickname = " SYNTHETIC "), /leading or trailing spaces/],
+    ["an account key that isn't hexadecimal", (raw) => void ((raw as Json).accountKey = "nope"), /accountKey: expected 64 hexadecimal/],
+    ["an identity with three digits", (raw) => void ((acct(raw).identity as Json).last4 = "123"), /last4: expected four digits/],
+    ["a closing date before the opening date", (raw) => void Object.assign(acct(raw), { status: "closed", openedOn: "2026-05-01", closedOn: "2026-04-01" }), /closedOn: is before openedOn/],
+    ["an owner who doesn't exist", (raw) => void (acct(raw).ownerIds = ["per_00000000-0000-4000-8000-000000000000"]), /refers to a person who does not exist/],
+    ["an owner listed twice", (raw) => void (acct(raw).ownerIds = ["per_00000000-0000-4000-8000-000000000000", "per_00000000-0000-4000-8000-000000000000"]), /lists a person twice/],
+    ["a period that ends before it starts", (raw) => void Object.assign(stmt(raw).reported as Json, { periodStart: "2026-05-01", periodEnd: "2026-04-01" }), /periodEnd: is before periodStart/],
+    ["an account choice that disagrees with the account", (raw) => void (stmt(raw).accountMatch = "unassigned"), /accountMatch: does not agree/],
+    ["a row in another currency than its statement", (raw) => void (txn(raw, "SYNTHETIC INTEREST").currency = "EUR"), /differs from its statement's currency/],
+    ["a manual row for a missing account", (raw) => void raw.transactions.push({ ...txn(raw, "SYNTHETIC INTEREST"), id: "txn_00000000-0000-4000-8000-0000000000aa", origin: "manual", statementId: null, sourceRow: null, accountId: "acct_00000000-0000-4000-8000-000000000000" }), /accountId: refers to an account that does not exist/],
+    ["a manual row in another currency than its account", (raw) => void raw.transactions.push({ ...txn(raw, "SYNTHETIC INTEREST"), id: "txn_00000000-0000-4000-8000-0000000000ab", origin: "manual", statementId: null, sourceRow: null, currency: "EUR" }), /differs from the account's currency/],
+    ["a money-in side that is money out", (raw) => void (txn(raw, "PAYMENT RECEIVED - THANK YOU").amount = -50_000), /expected money in/],
+  ])("rejects %s", (_name, mutate, path) => {
+    const raw = clone(v4);
+    mutate(raw);
+    reject(raw, path);
+  });
+
+  it("rejects a workspace that isn't an object", () => {
+    reject(null, /expected an object/);
+    reject([], /expected an object/);
+  });
+
   it("rejects a match from an account to itself and a match on a row with no account", () => {
     const raw = clone(v4);
     const out = txn(raw, "HSBC CREDIT CARD");

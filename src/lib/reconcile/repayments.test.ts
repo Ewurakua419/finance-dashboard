@@ -130,3 +130,37 @@ describe("I-3: expected card repayment, forecast then settled", () => {
     expect(upcomingCommitments(both)[0]?.total).toBe(7_500);
   });
 });
+
+describe("I-3: repayment wording in every case", () => {
+  it("is paid when only the card shows the payment", async () => {
+    let doc = await importPdf(freshDoc(), "card-jan.pdf", JANUARY);
+    doc = await importPdf(doc, "card-feb.pdf", february(), later(1));
+    const [view] = repaymentViews(doc, d("2026-02-20"));
+    expect(view).toMatchObject({ status: "paid" });
+    expect(view?.text).toBe("Paid: £200.00 on 11 February 2026 (shown on the card).");
+  });
+
+  it("says how much more was paid when the card shows a larger payment", async () => {
+    let doc = await importPdf(freshDoc(), "card-jan.pdf", JANUARY);
+    const more = february({ transactions: [{ received: d("2026-02-11"), date: d("2026-02-11"), description: "DIRECT DEBIT PAYMENT - THANK YOU", amount: -30_000 }] });
+    doc = await importPdf(doc, "card-feb.pdf", more, later(1));
+    const [view] = repaymentViews(doc, d("2026-02-20"));
+    expect(view).toMatchObject({ status: "paid-different", difference: 10_000 });
+    expect(view?.text).toBe("£300.00 was paid instead of the scheduled £200.00 (£100.00 more).");
+  });
+
+  it("names the paying account's missing statement, or says the covering statements show no payment", async () => {
+    let doc = await importPdf(freshDoc(), "card-jan.pdf", JANUARY);
+    // The paying account is known, but only its March statement is here.
+    doc = (await importFiles(doc, [{ ...bank("0", { start: "2026-03-01", end: "2026-03-31" }), name: "lloyds-march.csv" }], later(1))).doc;
+    let [view] = repaymentViews(doc, d("2026-03-01"));
+    expect(view?.text).toBe("No payment of £200.00 on 10 February 2026 found: the statement of the paying account for 10 February 2026 isn't imported yet, and the next card statement isn't imported yet.");
+    // With February from the bank and the next card statement, both cover the date and neither shows it.
+    doc = (await importFiles(doc, [bank("0")], later(2))).doc;
+    doc = await importPdf(doc, "card-feb.pdf", february({ transactions: [{ received: d("2026-02-03"), date: d("2026-02-02"), description: "SYNTHETIC CINEMA", amount: 5_000 }] }), later(3));
+    [view] = repaymentViews(doc, d("2026-03-01"));
+    expect(view).toMatchObject({ status: "not-found" });
+    expect(view?.text).toBe("No payment of £200.00 on 10 February 2026 found in the imported statements that cover that date.");
+  });
+});
+

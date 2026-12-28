@@ -25,6 +25,14 @@ const INERT = [
   { pattern: /^https:\/\/github\.com\/zloirock\/core-js(\/blob\/v[\d.]+\/LICENSE)?$/, reason: "core-js licence comment" },
   { pattern: /^https:\/\/(x|a@b|тест|a|a\/c%20d\?a=1&c=3|a#б)$/, reason: "core-js URL feature-detection test string (new URL(...) parse check), never fetched" },
   { pattern: /^http:\/\/n$/, reason: "Next.js placeholder base passed to new URL() when parsing a relative path, never fetched" },
+  // Written into the XLSX reconciliation report (src/lib/export/xlsx.ts): Office Open XML
+  // namespace and relationship-type identifiers that the file format requires, never fetched.
+  {
+    pattern: /^http:\/\/schemas\.openxmlformats\.org\/(spreadsheetml\/2006\/main|officeDocument\/2006\/(relationships(\/(officeDocument|worksheet|styles|extended-properties))?|extended-properties)|package\/2006\/(relationships(\/metadata\/core-properties)?|metadata\/core-properties|content-types))$/,
+    reason: "Office Open XML namespace / relationship type written into the XLSX report, never fetched",
+  },
+  { pattern: /^http:\/\/purl\.org\/dc\/(elements\/1\.1|terms|dcmitype)\/$/, reason: "Dublin Core namespace in the XLSX report's document properties, never fetched" },
+  { pattern: /^http:\/\/www\.w3\.org\/2001\/XMLSchema-instance$/, reason: "XML Schema instance namespace in the XLSX report's document properties, never fetched" },
 ];
 
 /**
