@@ -26,11 +26,28 @@ export interface AmountCheck {
   readonly note: string;
 }
 
+/** A printed running balance that doesn't follow from the one before (PRD §7.1 "first divergence and subsequent independent divergence points"). */
+export interface BalanceDivergence {
+  readonly transactionId: Transaction["id"];
+  readonly row: number | null;
+  readonly page: number | null;
+  /** Balance expected from the previous printed balance (or the opening balance) and every amount since. */
+  readonly expected: number;
+  readonly reported: number;
+  /** reported − expected. */
+  readonly difference: number;
+}
+
+/** Divergence points kept per statement (the count is always exact). */
+export const MAX_DIVERGENCES_KEPT = 200;
+
 export interface RunningBalanceCheck {
   readonly status: CheckStatus;
   readonly rowsChecked: number;
   readonly mismatches: number;
   readonly firstMismatchRow: number | null;
+  /** Each divergence is independent: checking restarts from the printed balance after it. */
+  readonly divergences: readonly BalanceDivergence[];
   readonly note: string;
 }
 
@@ -76,11 +93,16 @@ export function statementRows(doc: WorkspaceDocument, statementId: string): Tran
  * printed balance (or the opening balance) plus every amount since. Rows
  * without a printed balance (e.g. HSBC prints one per day) are carried along.
  */
-function chainMismatches(rows: readonly Transaction[], owed: boolean, opening: number | null): { mismatches: number; first: number | null; checked: number } {
+function chainMismatches(
+  rows: readonly Transaction[],
+  owed: boolean,
+  opening: number | null,
+): { mismatches: number; first: number | null; checked: number; divergences: BalanceDivergence[] } {
   let mismatches = 0;
   let first: number | null = null;
   let checked = 0;
   let expected = opening;
+  const divergences: BalanceDivergence[] = [];
   for (const row of rows) {
     if (expected !== null) expected = owed ? expected - row.amount : expected + row.amount;
     if (row.balance === null) continue;
@@ -89,18 +111,21 @@ function chainMismatches(rows: readonly Transaction[], owed: boolean, opening: n
       if (expected !== row.balance) {
         mismatches += 1;
         first ??= row.sourceRow;
+        if (divergences.length < MAX_DIVERGENCES_KEPT) {
+          divergences.push({ transactionId: row.id, row: row.sourceRow, page: row.sourcePage, expected, reported: row.balance, difference: row.balance - expected });
+        }
       }
     }
     expected = row.balance;
   }
-  return { mismatches, first, checked };
+  return { mismatches, first, checked, divergences };
 }
 
 function runningBalanceCheck(rows: readonly Transaction[], owed: boolean, opening: number | null): RunningBalanceCheck {
-  if (rows.length === 0) return { status: "not-available", rowsChecked: 0, mismatches: 0, firstMismatchRow: null, note: "The statement has no transactions." };
+  if (rows.length === 0) return { status: "not-available", rowsChecked: 0, mismatches: 0, firstMismatchRow: null, divergences: [], note: "The statement has no transactions." };
   const printed = rows.filter((r) => r.balance !== null).length;
   if (printed === 0 || (printed === 1 && opening === null)) {
-    return { status: "not-available", rowsChecked: 0, mismatches: 0, firstMismatchRow: null, note: "The statement doesn't print running balances next to its transactions." };
+    return { status: "not-available", rowsChecked: 0, mismatches: 0, firstMismatchRow: null, divergences: [], note: "The statement doesn't print running balances next to its transactions." };
   }
   // Files list newest first or oldest first. Use the date order; when the dates don't decide it, the order whose balances chain better.
   const firstDate = rows[0]?.date ?? "";
@@ -111,7 +136,7 @@ function runningBalanceCheck(rows: readonly Transaction[], owed: boolean, openin
   // The opening balance comes before the oldest row.
   const result = chainMismatches(newestFirst ? reversedRows : rows, owed, opening);
   if (result.checked === 0) {
-    return { status: "not-available", rowsChecked: 0, mismatches: 0, firstMismatchRow: null, note: "There aren't enough printed balances to check." };
+    return { status: "not-available", rowsChecked: 0, mismatches: 0, firstMismatchRow: null, divergences: [], note: "There aren't enough printed balances to check." };
   }
   const partial = printed < rows.length ? ` (${printed} of ${rows.length} rows print a balance)` : "";
   return {
@@ -119,6 +144,7 @@ function runningBalanceCheck(rows: readonly Transaction[], owed: boolean, openin
     rowsChecked: result.checked,
     mismatches: result.mismatches,
     firstMismatchRow: result.first,
+    divergences: result.divergences,
     note:
       result.mismatches === 0
         ? `Each printed running balance follows from the one before${partial}.`

@@ -12,7 +12,7 @@ import type { LocalDate } from "../dates";
 import { newId } from "../ids";
 import { identityFor, importStatements, readStatementFile } from "../ledger";
 import { savePdfLayout } from "../pdf";
-import { InvalidWorkspaceContentError, migrateToCurrent, migrateV2ToV3, validateWorkspaceDocument, type WorkspaceDocument } from "./index";
+import { CURRENT_SCHEMA_VERSION, InvalidWorkspaceContentError, migrateToCurrent, migrateV2ToV3, validateWorkspaceDocument, type WorkspaceDocument } from "./index";
 
 type Json = Record<string, unknown>;
 const clone = (doc: WorkspaceDocument) => JSON.parse(JSON.stringify(doc)) as Json & { accounts: Json[]; statements: Json[]; transactions: Json[]; pdfLayouts: Json[] };
@@ -69,11 +69,13 @@ describe("migrating version 2 to version 3", () => {
   /** The same workspace as version 2 wrote it. */
   const asV2 = (doc: WorkspaceDocument): Json => {
     const raw = clone(doc);
-    delete (raw as Json).pdfLayouts;
+    for (const key of ["pdfLayouts", "links", "dismissedMatches", "fxRates"]) delete (raw as Json)[key];
     raw.schemaVersion = 2;
     raw.accounts = raw.accounts.map((a) => omit(a, ["identityAliases"]));
     raw.statements = raw.statements.filter((s) => s.format !== "pdf").map((s) => omit(s, ["identity", "fields", "pdf", "expectedRepayment"]));
-    raw.transactions = (raw.transactions as Json[]).filter((t) => (raw.statements as Json[]).some((s) => s.id === t.statementId) || t.statementId === null);
+    raw.transactions = (raw.transactions as Json[])
+      .filter((t) => (raw.statements as Json[]).some((s) => s.id === t.statementId) || t.statementId === null)
+      .map((t) => omit(t, ["treatment"]));
     return raw;
   };
 
@@ -82,11 +84,11 @@ describe("migrating version 2 to version 3", () => {
     const result = migrateToCurrent(v2);
     expect(result).toMatchObject({ fromVersion: 2, migrated: true });
     const upgraded = validateWorkspaceDocument(result.document);
-    expect(upgraded.schemaVersion).toBe(3);
+    expect(upgraded.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(upgraded.pdfLayouts).toEqual([]);
     expect(upgraded.accounts.every((a) => a.identityAliases.length === 0)).toBe(true);
     expect(upgraded.statements.every((s) => s.identity === null && s.fields.length === 0 && s.pdf === null && s.expectedRepayment === null)).toBe(true);
-    expect(upgraded.transactions).toEqual((v2.transactions as unknown[]));
+    expect(upgraded.transactions).toEqual((v2.transactions as Json[]).map((t) => ({ ...t, treatment: null })));
     expect(upgraded.household).toEqual(v3.household);
   });
 

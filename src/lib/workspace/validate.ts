@@ -83,6 +83,20 @@ import {
   type ImportMode,
   type WorkspaceDocument,
   type WorkspaceSettings,
+  type DismissedMatch,
+  type FxRate,
+  type Link,
+  type LinkOrigin,
+  type MatchEvidence,
+  type Treatment,
+  FX_NOTE_MAX_LENGTH,
+  LINK_ORIGINS,
+  MATCH_EVIDENCE,
+  MAX_DISMISSED_MATCHES,
+  MAX_FX_RATES,
+  MAX_LINK_LEGS,
+  MAX_LINKS,
+  TREATMENTS,
 } from "./schema";
 
 export class InvalidWorkspaceContentError extends Error {
@@ -420,7 +434,7 @@ function statement(value: unknown, path: string): Statement {
 function transaction(value: unknown, path: string): Transaction {
   const o = object(value, path, [
     "id", "accountId", "statementId", "origin", "sourceRow", "sourcePage", "date", "postedDate", "dateBasis",
-    "description", "amount", "currency", "balance", "typeCode", "reference", "duplicateOf", "createdAt",
+    "description", "amount", "currency", "balance", "typeCode", "reference", "duplicateOf", "treatment", "createdAt",
   ]);
   return {
     id: id("transaction", o.id, `${path}.id`),
@@ -439,6 +453,58 @@ function transaction(value: unknown, path: string): Transaction {
     typeCode: optionalText(o.typeCode, `${path}.typeCode`, SHORT_TEXT_MAX_LENGTH),
     reference: optionalText(o.reference, `${path}.reference`, SHORT_TEXT_MAX_LENGTH),
     duplicateOf: optionalId("transaction", o.duplicateOf, `${path}.duplicateOf`),
+    treatment: o.treatment === null ? null : oneOf<Treatment>(o.treatment, `${path}.treatment`, TREATMENTS),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+  };
+}
+
+function transactionIds(value: unknown, path: string, min: number): Id<"transaction">[] {
+  const list = array(value, path, MAX_LINK_LEGS).map((v, i) => id("transaction", v, `${path}[${i}]`));
+  if (list.length < min) fail(path, `expected at least ${min}`);
+  if (new Set(list).size !== list.length) fail(path, "lists a transaction twice");
+  return list;
+}
+
+function link(value: unknown, path: string): Link {
+  const o = object(value, path, ["id", "outIds", "inIds", "origin", "confirmed", "evidence", "createdAt"]);
+  const evidence = array(o.evidence, `${path}.evidence`, MATCH_EVIDENCE.length).map((e, i) => oneOf<MatchEvidence>(e, `${path}.evidence[${i}]`, MATCH_EVIDENCE));
+  if (new Set(evidence).size !== evidence.length) fail(`${path}.evidence`, "lists a reason twice");
+  const origin = oneOf<LinkOrigin>(o.origin, `${path}.origin`, LINK_ORIGINS);
+  const confirmed = bool(o.confirmed, `${path}.confirmed`);
+  if (origin === "owner" && !confirmed) fail(`${path}.confirmed`, "a match made by the owner is always confirmed");
+  return {
+    id: id("link", o.id, `${path}.id`),
+    outIds: transactionIds(o.outIds, `${path}.outIds`, 1),
+    inIds: transactionIds(o.inIds, `${path}.inIds`, 1),
+    origin,
+    confirmed,
+    evidence,
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+  };
+}
+
+function dismissedMatch(value: unknown, path: string): DismissedMatch {
+  const o = object(value, path, ["ids", "at"]);
+  const ids = transactionIds(o.ids, `${path}.ids`, 2);
+  if (ids.some((x, i) => i > 0 && (ids[i - 1] as string) > x)) fail(`${path}.ids`, "expected sorted identifiers");
+  return { ids, at: instant(o.at, `${path}.at`) };
+}
+
+const RATE = /^(?:0|[1-9]\d{0,9})(?:\.\d{1,12})?$/;
+
+function fxRate(value: unknown, path: string): FxRate {
+  const o = object(value, path, ["id", "from", "to", "rate", "date", "note", "createdAt"]);
+  const from = currency(o.from, `${path}.from`);
+  const to = currency(o.to, `${path}.to`);
+  if (from === to) fail(`${path}.to`, "a rate needs two different currencies");
+  if (typeof o.rate !== "string" || !RATE.test(o.rate) || !/[1-9]/.test(o.rate)) fail(`${path}.rate`, "expected a positive decimal number");
+  return {
+    id: id("fxRate", o.id, `${path}.id`),
+    from,
+    to,
+    rate: o.rate,
+    date: optionalDate(o.date, `${path}.date`),
+    note: text(o.note, `${path}.note`, FX_NOTE_MAX_LENGTH, true),
     createdAt: instant(o.createdAt, `${path}.createdAt`),
   };
 }
@@ -583,6 +649,43 @@ function checkRelations(doc: Omit<WorkspaceDocument, "audit">): void {
       if (original.accountId !== t.accountId || t.accountId === null) fail(`${path}.duplicateOf`, "refers to a row in another account");
     }
   });
+
+  // Links: each side exists and counts, money leaves on one side and arrives
+  // on the other, the two sides are different accounts, a transaction is in
+  // at most one link, and in one currency the two sides total the same.
+  const linked = new Set<string>();
+  doc.links.forEach((l, i) => {
+    const path = `workspace.links[${i}]`;
+    const legs = (ids: readonly string[], side: "outIds" | "inIds") =>
+      ids.map((x, j) => {
+        const t = transactions.get(x);
+        if (!t) fail(`${path}.${side}[${j}]`, "refers to a transaction that does not exist");
+        if (linked.has(x)) fail(`${path}.${side}[${j}]`, "the transaction is already in another match");
+        linked.add(x);
+        if (t.duplicateOf !== null) fail(`${path}.${side}[${j}]`, "refers to a row hidden as a duplicate");
+        if (t.accountId === null) fail(`${path}.${side}[${j}]`, "refers to a transaction without an account");
+        if (side === "outIds" ? t.amount >= 0 : t.amount <= 0) fail(`${path}.${side}[${j}]`, side === "outIds" ? "expected money out" : "expected money in");
+        return t;
+      });
+    const outs = legs(l.outIds, "outIds");
+    const ins = legs(l.inIds, "inIds");
+    const outAccounts = new Set(outs.map((t) => t.accountId));
+    if (ins.some((t) => outAccounts.has(t.accountId))) fail(`${path}.inIds`, "money can't move from an account to itself");
+    const currencies = new Set([...outs, ...ins].map((t) => t.currency));
+    if (currencies.size === 1) {
+      const out = outs.reduce((sum, t) => sum - t.amount, 0);
+      const into = ins.reduce((sum, t) => sum + t.amount, 0);
+      if (out !== into) fail(`${path}`, "the two sides of a match in one currency must total the same");
+    } else if (new Set(outs.map((t) => t.currency)).size !== 1 || new Set(ins.map((t) => t.currency)).size !== 1) {
+      fail(`${path}`, "each side of a match across currencies must be in one currency");
+    }
+  });
+  const dismissed = new Set<string>();
+  doc.dismissedMatches.forEach((d, i) => {
+    const key = d.ids.join("|");
+    if (dismissed.has(key)) fail(`workspace.dismissedMatches[${i}]`, "recorded twice");
+    dismissed.add(key);
+  });
 }
 
 function auditEntry(value: unknown, path: string): AuditEntry {
@@ -620,6 +723,9 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     "transactions",
     "csvLayouts",
     "pdfLayouts",
+    "links",
+    "dismissedMatches",
+    "fxRates",
     "audit",
   ]);
   if (o.schema !== WORKSPACE_SCHEMA) fail("workspace.schema", "not a Household Finance workspace");
@@ -640,6 +746,11 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
   const pdfLayouts = array(o.pdfLayouts, "workspace.pdfLayouts", MAX_PDF_LAYOUTS).map((l, i) => pdfLayout(l, `workspace.pdfLayouts[${i}]`));
   unique(csvLayouts, "workspace.csvLayouts");
   unique(pdfLayouts, "workspace.pdfLayouts");
+  const links = array(o.links, "workspace.links", MAX_LINKS).map((l, i) => link(l, `workspace.links[${i}]`));
+  const dismissedMatches = array(o.dismissedMatches, "workspace.dismissedMatches", MAX_DISMISSED_MATCHES).map((d, i) => dismissedMatch(d, `workspace.dismissedMatches[${i}]`));
+  const fxRates = array(o.fxRates, "workspace.fxRates", MAX_FX_RATES).map((r, i) => fxRate(r, `workspace.fxRates[${i}]`));
+  unique(links, "workspace.links");
+  unique(fxRates, "workspace.fxRates");
   const result = {
     schema: WORKSPACE_SCHEMA,
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -656,6 +767,9 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     transactions,
     csvLayouts,
     pdfLayouts,
+    links,
+    dismissedMatches,
+    fxRates,
     audit,
   } satisfies WorkspaceDocument;
   checkRelations(result);

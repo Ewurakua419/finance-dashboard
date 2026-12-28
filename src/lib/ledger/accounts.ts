@@ -26,6 +26,7 @@ import {
 import { ChangeError } from "./errors";
 import { maskedNumber } from "./identity";
 import { cleanText } from "./values";
+import { refreshMatches } from "../reconcile/match";
 
 export const ACCOUNT_TYPE_LABELS: Record<AccountType, string> = {
   current: "Current account",
@@ -176,7 +177,9 @@ export function updateAccount(doc: WorkspaceDocument, id: Id<"account">, input: 
     updated = { ...updated, identityAliases: existing.identityAliases.filter((a) => a.fingerprint !== fingerprint) };
   }
   if (JSON.stringify(updated) === JSON.stringify(existing)) return doc;
-  return appendAudit({ ...doc, accounts: doc.accounts.map((a) => (a.id === id ? updated : a)) }, "account.updated", "Account details changed.", now);
+  const next = appendAudit({ ...doc, accounts: doc.accounts.map((a) => (a.id === id ? updated : a)) }, "account.updated", "Account details changed.", now);
+  // The type or household boundary decides which matches can stand (PRD §5).
+  return refreshMatches(next, now).doc;
 }
 
 export interface AccountRemovalPreview {
@@ -202,12 +205,13 @@ export function removeAccount(doc: WorkspaceDocument, id: Id<"account">, now: Da
     transactions: doc.transactions.filter((t) => t.accountId !== id && (t.statementId === null || !statementIds.has(t.statementId))),
   };
   const preview = previewAccountRemoval(doc, id);
-  return appendAudit(
+  const removed = appendAudit(
     next,
     "account.removed",
     `Account removed with ${preview.statements} statement(s) and ${preview.transactions} transaction(s).`,
     now,
   );
+  return refreshMatches(removed, now).doc;
 }
 
 /** "Joint current (Lloyds ••1234)" style label for lists. */

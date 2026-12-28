@@ -53,8 +53,19 @@ export function migrateV2ToV3(document: Record<string, unknown>): Record<string,
   return { ...document, schemaVersion: 3, accounts, statements, pdfLayouts: [] };
 }
 
+/**
+ * Version 3 → 4 (Phase 4, reconciliation): every transaction gets "no
+ * treatment chosen by the owner" (worked out automatically), and empty lists
+ * of matched links, dismissed suggestions and exchange rates are added.
+ * Matching then runs on the next change, never silently during the upgrade.
+ */
+export function migrateV3ToV4(document: Record<string, unknown>): Record<string, unknown> {
+  const transactions = Array.isArray(document.transactions) ? records(document.transactions).map((t) => withFields(t, { treatment: null })) : document.transactions;
+  return { ...document, schemaVersion: 4, transactions, links: [], dismissedMatches: [], fxRates: [] };
+}
+
 /** Registry keyed by the version a migration upgrades FROM. */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: migrateV2ToV3 };
+export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: migrateV2ToV3, 3: migrateV3ToV4 };
 
 export class NewerWorkspaceError extends Error {
   constructor(readonly version: number) {

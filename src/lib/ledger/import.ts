@@ -25,7 +25,8 @@ import type { ExtractOptions, ExtractResult } from "../pdf/engine";
 import { MAX_PDF_BYTES, type PageText } from "../pdf/model";
 import type { PdfPreview } from "../pdf/pdf-layouts";
 import { readPdfStatement, type PdfDiagnostics } from "../pdf/statement";
-import type { PdfLayout } from "../workspace/schema";
+import type { Link, PdfLayout } from "../workspace/schema";
+import { refreshMatches } from "../reconcile/match";
 
 export const MAX_FILES_PER_BATCH = 100;
 export const ACCEPTED_EXTENSIONS = [".pdf", ".csv", ".txt"] as const;
@@ -304,6 +305,7 @@ function importOne(doc: WorkspaceDocument, request: ImportRequest, now: Date): {
     typeCode: row.typeCode,
     reference: row.reference,
     duplicateOf: null,
+    treatment: null,
     createdAt,
   }));
   next = { ...next, statements: [...next.statements, statement], transactions: [...next.transactions, ...transactions] };
@@ -342,7 +344,7 @@ export function importStatements(
   doc: WorkspaceDocument,
   requests: readonly ImportRequest[],
   now: Date = new Date(),
-): { doc: WorkspaceDocument; results: ImportResult[] } {
+): { doc: WorkspaceDocument; results: ImportResult[]; matched: readonly Link[] } {
   let current = doc;
   const results: ImportResult[] = [];
   const seenInBatch = new Map<string, string>();
@@ -365,7 +367,10 @@ export function importStatements(
       throw error;
     }
   }
-  return { doc: current, results };
+  // Match transfers and card repayments across everything now recorded, so a
+  // statement whose other side arrived earlier (or later) is linked (PRD §5).
+  const refreshed = refreshMatches(current, now);
+  return { doc: refreshed.doc, results, matched: refreshed.made };
 }
 
 /** Plain-English one-line summary of a result (PRD §14.1 message style). */

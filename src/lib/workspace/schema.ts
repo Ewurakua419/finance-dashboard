@@ -7,6 +7,10 @@
  *    statement, remembered account links (identity aliases), statement
  *    summary fields with their source labels, PDF reading facts (pages,
  *    scanned pages), expected card repayments, and saved PDF layouts.
+ *  - Data version 4 (Phase 4, reconciliation): how each transaction counts
+ *    when the owner has said so (treatment), links between the two sides of a
+ *    transfer or card repayment, suggestions the owner turned down, and
+ *    exchange rates the owner entered for matching across currencies.
  * Each version is reached from the previous one by a numbered migration
  * (./migrate.ts), never by silently changing an existing version.
  */
@@ -15,7 +19,7 @@ import type { Id } from "../ids";
 import type { CurrencyCode } from "../money";
 
 export const WORKSPACE_SCHEMA = "household-finance/workspace";
-export const CURRENT_SCHEMA_VERSION = 3;
+export const CURRENT_SCHEMA_VERSION = 4;
 
 export const AUTO_LOCK_DEFAULT_MINUTES = 10;
 export const AUTO_LOCK_MIN_MINUTES = 1;
@@ -37,6 +41,11 @@ export const DESCRIPTION_MAX_LENGTH = 500;
 export const PROVIDER_MAX_LENGTH = 80;
 export const FILE_NAME_MAX_LENGTH = 255;
 export const SHORT_TEXT_MAX_LENGTH = 80;
+export const MAX_LINKS = 1_000_000;
+export const MAX_LINK_LEGS = 20;
+export const MAX_DISMISSED_MATCHES = 100_000;
+export const MAX_FX_RATES = 5_000;
+export const FX_NOTE_MAX_LENGTH = 200;
 
 /** ISO-8601 UTC instant, e.g. "2026-12-26T15:42:07.123Z". */
 export type IsoInstant = string;
@@ -342,6 +351,118 @@ export interface Transaction {
    * (overlapping files). Kept as evidence, hidden from totals (§4.4).
    */
   readonly duplicateOf: Id<"transaction"> | null;
+  /**
+   * How the owner said this transaction counts (PRD §5, §5.1). Null = worked
+   * out automatically from the account type, matched links and the row itself
+   * (see src/lib/reconcile/treatment.ts). An owner's choice is never replaced
+   * by an automatic one, including when the other side of a transfer arrives.
+   */
+  readonly treatment: Treatment | null;
+  readonly createdAt: IsoInstant;
+}
+
+/**
+ * How a transaction counts in household totals (PRD §5, §5.1 "explicit
+ * user-facing category and clear distinction between repayment/settlement,
+ * purchases, interest and fees, cash advances, transfers, refunds, debt
+ * principal and income"). Full spending categories come in a later phase;
+ * these treatments are what keeps a payment from being counted twice.
+ */
+export type Treatment =
+  | "spending"
+  | "fees-interest"
+  | "cash-advance"
+  | "refund"
+  | "income"
+  | "money-in"
+  | "money-out"
+  | "transfer"
+  | "card-repayment"
+  | "loan-repayment"
+  | "savings-contribution"
+  | "savings-withdrawal";
+export const TREATMENTS: readonly Treatment[] = [
+  "spending",
+  "fees-interest",
+  "cash-advance",
+  "refund",
+  "income",
+  "money-in",
+  "money-out",
+  "transfer",
+  "card-repayment",
+  "loan-repayment",
+  "savings-contribution",
+  "savings-withdrawal",
+];
+/** Treatments that move money between the household's own accounts: never spending or income. */
+export const INTERNAL_TREATMENTS: readonly Treatment[] = ["transfer", "card-repayment", "loan-repayment", "savings-contribution", "savings-withdrawal"];
+
+// ── Matched transfers and card repayments (PRD §4.3, §5, §5.1) ───────────────
+
+/** Why two transactions were matched, in plain categories (no amounts or names). */
+export type MatchEvidence =
+  | "amount-and-dates"
+  | "names-other-account"
+  | "card-payment-words"
+  | "transfer-words"
+  | "reference"
+  | "expected-repayment"
+  | "exchange-rate"
+  | "owner";
+export const MATCH_EVIDENCE: readonly MatchEvidence[] = [
+  "amount-and-dates",
+  "names-other-account",
+  "card-payment-words",
+  "transfer-words",
+  "reference",
+  "expected-repayment",
+  "exchange-rate",
+  "owner",
+];
+
+export type LinkOrigin = "automatic" | "owner";
+export const LINK_ORIGINS: readonly LinkOrigin[] = ["automatic", "owner"];
+
+/**
+ * The two sides of one movement between household accounts: the money
+ * leaving one account (outIds, negative amounts) and arriving in another
+ * (inIds, positive amounts). Usually one of each; several on a side for a
+ * payment split or combined across statements. In one currency the two sides
+ * total the same; across currencies each side has one currency and no
+ * converted amount is stored.
+ */
+export interface Link {
+  readonly id: Id<"link">;
+  readonly outIds: readonly Id<"transaction">[];
+  readonly inIds: readonly Id<"transaction">[];
+  readonly origin: LinkOrigin;
+  /** The owner has seen an automatic match and kept it. Links the owner made are always confirmed. */
+  readonly confirmed: boolean;
+  readonly evidence: readonly MatchEvidence[];
+  readonly createdAt: IsoInstant;
+}
+
+/** A suggested pairing the owner said is not a match, or a match the owner undid: never suggested or made again. */
+export interface DismissedMatch {
+  /** The transactions concerned, sorted. */
+  readonly ids: readonly Id<"transaction">[];
+  readonly at: IsoInstant;
+}
+
+/**
+ * An exchange rate typed by the owner (PRD §2.2: "store the rate's date and
+ * source"). Used only to SUGGEST matches across currencies; never to convert
+ * totals, and never to link anything automatically.
+ */
+export interface FxRate {
+  readonly id: Id<"fxRate">;
+  readonly from: CurrencyCode;
+  readonly to: CurrencyCode;
+  /** Units of `to` per one unit of `from`, as typed, e.g. "0.0625". */
+  readonly rate: string;
+  readonly date: LocalDate | null;
+  readonly note: string;
   readonly createdAt: IsoInstant;
 }
 
@@ -433,6 +554,14 @@ export type AuditAction =
   | "transaction.deleted"
   | "layout.saved"
   | "layout.removed"
+  | "match.linked"
+  | "match.unlinked"
+  | "match.confirmed"
+  | "match.dismissed"
+  | "treatment.changed"
+  | "fx-rate.saved"
+  | "fx-rate.removed"
+  | "report.exported"
   | "change.undone";
 
 export const AUDIT_ACTIONS: readonly AuditAction[] = [
@@ -457,6 +586,14 @@ export const AUDIT_ACTIONS: readonly AuditAction[] = [
   "transaction.deleted",
   "layout.saved",
   "layout.removed",
+  "match.linked",
+  "match.unlinked",
+  "match.confirmed",
+  "match.dismissed",
+  "treatment.changed",
+  "fx-rate.saved",
+  "fx-rate.removed",
+  "report.exported",
   "change.undone",
 ];
 
@@ -487,5 +624,8 @@ export interface WorkspaceDocument {
   readonly transactions: readonly Transaction[];
   readonly csvLayouts: readonly CsvLayout[];
   readonly pdfLayouts: readonly PdfLayout[];
+  readonly links: readonly Link[];
+  readonly dismissedMatches: readonly DismissedMatch[];
+  readonly fxRates: readonly FxRate[];
   readonly audit: readonly AuditEntry[];
 }

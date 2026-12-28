@@ -198,8 +198,13 @@ describe("committed v3 workspace fixture", () => {
 
   it("still opens with this build with its PDF statement, saved layout and remembered identity intact", async () => {
     const { decoded } = await open("workspace-v3.hfw", V3_PASSPHRASE);
-    expect(decoded).toMatchObject({ fromVersion: 3, migrated: false });
+    expect(decoded).toMatchObject({ fromVersion: 3, migrated: true });
     const doc = decoded.document;
+    // Version 4 additions start empty: no treatment is invented and nothing is matched during the upgrade.
+    expect(doc.links).toEqual([]);
+    expect(doc.dismissedMatches).toEqual([]);
+    expect(doc.fxRates).toEqual([]);
+    expect(doc.transactions.every((t) => t.treatment === null)).toBe(true);
     expect(doc.pdfLayouts).toHaveLength(1);
     const layout = doc.pdfLayouts[0];
     expect(layout).toMatchObject({ name: "SYNTHETIC Kreditbank", kind: "deposit", decimalSeparator: "." });

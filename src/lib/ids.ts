@@ -31,6 +31,8 @@ export const ID_KINDS = {
   reviewIssue: "iss",
   csvLayout: "lay",
   pdfLayout: "play",
+  link: "lnk",
+  fxRate: "fx",
   audit: "aud",
 } as const;
 

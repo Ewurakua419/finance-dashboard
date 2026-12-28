@@ -14,6 +14,7 @@ import { type CurrencyCode } from "../money";
 import { appendAudit } from "../workspace";
 import { DESCRIPTION_MAX_LENGTH, type Statement, type Transaction, type WorkspaceDocument } from "../workspace/schema";
 import { rememberIdentities } from "./accounts";
+import { refreshMatches } from "../reconcile/match";
 import { recomputeDuplicates } from "./duplicates";
 import { ChangeError } from "./errors";
 import { cleanText, readPositiveAmount, ValueError } from "./values";
@@ -151,12 +152,11 @@ export function addManualTransaction(
     typeCode: null,
     reference: null,
     duplicateOf: null,
+    treatment: null,
     createdAt: now.toISOString(),
   };
-  return {
-    doc: appendAudit({ ...doc, transactions: [...doc.transactions, transaction] }, "transaction.added", "Manual transaction added.", now),
-    transaction,
-  };
+  const added = appendAudit({ ...doc, transactions: [...doc.transactions, transaction] }, "transaction.added", "Manual transaction added.", now);
+  return { doc: refreshMatches(added, now).doc, transaction };
 }
 
 export function deleteManualTransactions(doc: WorkspaceDocument, ids: readonly Id<"transaction">[], now: Date = new Date()): WorkspaceDocument {
@@ -167,12 +167,13 @@ export function deleteManualTransactions(doc: WorkspaceDocument, ids: readonly I
   if (found.some((t) => t.origin !== "manual")) {
     throw new ChangeError("Imported transactions can't be deleted one by one, because the statement checks depend on them. Delete the whole statement instead.");
   }
-  return appendAudit(
+  const deleted = appendAudit(
     { ...doc, transactions: doc.transactions.filter((t) => !wanted.has(t.id)) },
     "transaction.deleted",
     `${found.length} manual transaction(s) deleted.`,
     now,
   );
+  return refreshMatches(deleted, now).doc;
 }
 
 // ── Statements: delete and reassign ─────────────────────────────────────────
@@ -205,7 +206,8 @@ export function deleteStatements(doc: WorkspaceDocument, ids: readonly Id<"state
     transactions: doc.transactions.filter((t) => t.statementId === null || !wanted.has(t.statementId)),
   };
   next = recomputeDuplicates(next, accounts);
-  return appendAudit(next, "statement.deleted", `${targets.length} statement(s) deleted with ${preview.transactions} transaction(s).`, now);
+  next = appendAudit(next, "statement.deleted", `${targets.length} statement(s) deleted with ${preview.transactions} transaction(s).`, now);
+  return refreshMatches(next, now).doc;
 }
 
 /** Move statements to another account, or back to unassigned (null). */
@@ -244,5 +246,6 @@ export function reassignStatements(
   }
   const where = account ? `"${account.nickname}"` : "unassigned";
   const remembered = learned ? ` ${learned} account number(s) remembered for it.` : "";
-  return appendAudit(next, "statement.reassigned", `${changed.length} statement(s) moved to ${where}.${remembered}`, now);
+  next = appendAudit(next, "statement.reassigned", `${changed.length} statement(s) moved to ${where}.${remembered}`, now);
+  return refreshMatches(next, now).doc;
 }
