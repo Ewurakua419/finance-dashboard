@@ -7,7 +7,7 @@ A private, offline household financial planning app for Windows 11. It is built 
 - **Starts empty.** No sample accounts, transactions or balances are included.
 - **Nothing to install for the owner.** It's a self-contained Windows app using the WebView2 engine built into Windows 11.
 
-> **Status: TEST BUILD, Phase 4 (reconciliation).** Use made-up data only. Security release gates have not been run on Windows 11 yet. PDF and CSV statements import. Card repayments and transfers between your accounts are matched, so nothing is counted twice. Each statement is reconciled, with the difference located, and the report exports to CSV, Excel and PDF. Categories and budgets come in Phase 5. See `docs/phase-4-report.md`.
+> **Status: TEST BUILD, Phase 5 (categories).** Use made-up data only. Security release gates have not been run on Windows 11 yet. PDF and CSV statements import, are reconciled and matched between your accounts so nothing is counted twice. Every transaction gets a category on this device — automatically only when the app is sure — with rules, splits, giving and support by person, a Needs attention list and optional monthly amounts. Planning and goals come next. See `docs/phase-5-report.md`.
 
 ## For developers
 
@@ -47,6 +47,7 @@ Build evidence is written to `artifacts/`: `build-manifest.json`, `SHA256SUMS` a
 - `docs/phase-2-report.md`: accounts, statements and transactions: what it delivers, the evidence, and the limits
 - `docs/phase-3-report.md`: PDF statements, scanned pages and card summaries: what it delivers, the evidence, and the limits
 - `docs/phase-4-report.md`: reconciliation, matching between accounts and the reconciliation report: what it delivers, the evidence, and the limits
+- `docs/phase-5-report.md`: categories, rules, splits, giving and support, needs attention and monthly amounts: what it delivers, the evidence, and the limits
 
 ## Rules for contributors
 

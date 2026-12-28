@@ -125,6 +125,23 @@ Use invented files only. A quick way to make them is `npm run synthetic:pdfs` fo
 | 55 | With the network **off**, repeat 46 and 51 | Both work the same |
 | 56 | **Real files (owner only):** a month of real Lloyds and HSBC card statements | Record only: was the card repayment matched automatically, suggested or not found? Is spending counted once? Does each statement reconcile (Agrees / Doesn't agree / Not available per check)? |
 
+## Phase 5 checks: categories, giving and needs attention
+
+Use invented files only: a current-account CSV in the statement-data template with a salary, OXFAM GB, TESCO STORES, two payments to the same made-up person and a WORLDREMIT payment. Record outcomes only.
+
+| # | Check | Expected |
+|---|---|---|
+| 57 | Upload the file, open **Income & spending** | TESCO shows Groceries and OXFAM Charity (Automatic); the person and WorldRemit say "No category yet"; the salary shows "Suggested: Salary and wages" |
+| 58 | **Choose…** on one payment to the person → Family support — Ghana → **Remember for similar payments** | The preview says how many past rows would change; after saving both payments show the category and **Categories & rules** lists one rule |
+| 59 | **Choose…** on TESCO → **Split** → £60 and £30 (decide later) | Typing £40 shows "£10.00 too much" and Save is disabled; after saving, the row shows the split and Needs attention lists it |
+| 60 | **Giving & support** | Total £130.00; "No confirmed income in this period" until the salary is accepted on **Needs attention**, then 6.5% |
+| 61 | **Categories & rules**: add a category, set Groceries £100 a month, then **Spending by category** for that month | The monthly amount shows "£10.00 less than your monthly amount" (neutral wording, no colours of judgement) |
+| 62 | **Check what re-running would change** after choosing a category yourself | Your choice is never in the list; **Undo** reverses a re-run in one step |
+| 63 | **Download transactions with categories (CSV)** and open it in Excel | Privacy warning first; one line per split part; no full account numbers; a description starting with = shows as text |
+| 64 | Open a workspace saved by the Phase 4 build | Opens; your earlier "how it counts" choices are now categories; any that didn't fit say "please check it" |
+| 65 | With the network **off**, repeat 57–61 | Same results |
+| 66 | **Real files (owner only):** a month of real statements | Record only: share of rows categorised automatically, any automatic category that was wrong (this should be none), and the suggestions you had to correct |
+
 ## Record the results
 
 | Item | Value |

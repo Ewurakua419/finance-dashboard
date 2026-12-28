@@ -20,23 +20,22 @@
  *    and every affected month refreshes. Links whose rows were deleted or
  *    moved are removed; the surviving side becomes unmatched again (§4.6).
  */
+import { LINKABLE_GROUPS } from "../categories/taxonomy";
 import { addDays, daysBetween } from "../dates";
 import { newId, type Id } from "../ids";
 import { ChangeError } from "../ledger/errors";
 import { decimalToFraction, divideRounded, minorUnitExponent, type CurrencyCode } from "../money";
 import { appendAudit } from "../workspace/document";
 import {
-  INTERNAL_TREATMENTS,
   MAX_LINK_LEGS,
   type Account,
+  type Category,
   type DismissedMatch,
   type FxRate,
   type Link,
   type MatchEvidence,
   type Transaction,
-  type Treatment,
   type WorkspaceDocument,
-  TREATMENTS,
 } from "../workspace/schema";
 import {
   allEvidence,
@@ -79,6 +78,20 @@ export interface Suggestion {
   readonly fx: FxComparison | null;
 }
 
+/**
+ * True when the owner (or their rule) has said a row isn't one side of a
+ * transfer: it is split, or in a category that can't be matched (spending,
+ * income, giving…). Automatic categories never stop a match.
+ */
+export function notMatchable(t: Transaction, categories: ReadonlyMap<string, Category>): boolean {
+  if (t.splits !== null) return true;
+  if (!t.category || t.category.source === "automatic") return false;
+  const c = categories.get(t.category.categoryId);
+  return !c || !LINKABLE_GROUPS.has(c.group);
+}
+
+const categoryMap = (doc: Pick<WorkspaceDocument, "categories">): Map<string, Category> => new Map(doc.categories.map((c) => [c.id as string, c]));
+
 const pairKey = (ids: readonly string[]): string => [...ids].sort().join("|");
 
 interface Eligible {
@@ -98,10 +111,11 @@ interface Pool {
 
 /**
  * Rows that may be matched: counted (not hidden duplicates), on a household
- * account, not already linked (unless in `include`), and not given a
- * spending/income-type treatment by the owner.
+ * account, not already linked (unless in `include`), and not split or put
+ * in a spending/income-type category by the owner or their rules.
  */
 function pool(doc: WorkspaceDocument, include: ReadonlySet<string> = new Set()): Pool {
+  const categories = categoryMap(doc);
   const accounts = new Map(doc.accounts.filter((a) => a.inHousehold).map((a) => [a.id as string, a]));
   const linked = new Set<string>();
   for (const l of doc.links) for (const id of [...l.outIds, ...l.inIds]) if (!include.has(id)) linked.add(id);
@@ -110,7 +124,7 @@ function pool(doc: WorkspaceDocument, include: ReadonlySet<string> = new Set()):
   const creditsByAmount = new Map<string, Eligible[]>();
   for (const t of doc.transactions) {
     if (t.duplicateOf !== null || t.accountId === null || t.amount === 0 || linked.has(t.id)) continue;
-    if (t.treatment !== null && !INTERNAL_TREATMENTS.includes(t.treatment)) continue;
+    if (notMatchable(t, categories)) continue;
     const account = accounts.get(t.accountId);
     if (!account) continue;
     const e = { t, account };
@@ -309,14 +323,14 @@ export function alternativesFor(doc: WorkspaceDocument, linkId: Id<"link">): Sug
 // ── Keeping links valid, and automatic matching ─────────────────────────────
 
 /** Why a link can no longer stand, or null if it is valid in `doc`. */
-function linkProblem(link: Link, byId: ReadonlyMap<string, Transaction>, household: ReadonlySet<string>): string | null {
+function linkProblem(link: Link, byId: ReadonlyMap<string, Transaction>, household: ReadonlySet<string>, categories: ReadonlyMap<string, Category>): string | null {
   const outs = link.outIds.map((id) => byId.get(id));
   const ins = link.inIds.map((id) => byId.get(id));
   const all = [...outs, ...ins];
   if (all.some((t) => !t)) return "deleted";
   const legs = all as Transaction[];
   if (legs.some((t) => t.duplicateOf !== null || t.accountId === null || !household.has(t.accountId))) return "moved";
-  if (legs.some((t) => t.treatment !== null && !INTERNAL_TREATMENTS.includes(t.treatment))) return "reclassified";
+  if (legs.some((t) => notMatchable(t, categories))) return "reclassified";
   if ((outs as Transaction[]).some((t) => t.amount >= 0) || (ins as Transaction[]).some((t) => t.amount <= 0)) return "moved";
   const outAccounts = new Set((outs as Transaction[]).map((t) => t.accountId));
   if ((ins as Transaction[]).some((t) => outAccounts.has(t.accountId))) return "moved";
@@ -341,7 +355,8 @@ export interface RefreshResult {
 export function refreshMatches(doc: WorkspaceDocument, now: Date = new Date()): RefreshResult {
   const byId = new Map(doc.transactions.map((t) => [t.id as string, t]));
   const household = new Set<string>(doc.accounts.filter((a) => a.inHousehold).map((a) => a.id));
-  const kept = doc.links.filter((l) => linkProblem(l, byId, household) === null);
+  const categories = categoryMap(doc);
+  const kept = doc.links.filter((l) => linkProblem(l, byId, household, categories) === null);
   const removed = doc.links.length - kept.length;
   let next: WorkspaceDocument = removed ? { ...doc, links: kept } : doc;
   const at = now.toISOString();
@@ -393,8 +408,10 @@ export function linkTransactions(doc: WorkspaceDocument, ids: readonly Id<"trans
   } else if (new Set(outs.map((t) => t.currency)).size !== 1 || new Set(ins.map((t) => t.currency)).size !== 1) {
     throw new ChangeError("Across currencies, each side of a match must be in one currency.");
   }
-  if (legs.some((t) => t.treatment !== null && !INTERNAL_TREATMENTS.includes(t.treatment))) {
-    throw new ChangeError("One of the rows is set as spending or income. Change it back to automatic first if it is really a transfer.");
+  const categories = categoryMap(doc);
+  if (legs.some((t) => t.splits !== null)) throw new ChangeError("One of the rows is split into parts. Remove the split first if it is really a transfer.");
+  if (legs.some((t) => notMatchable(t, categories))) {
+    throw new ChangeError("One of the rows has a spending or income category. Change its category to \"Transfer between your accounts\" (or clear it) first if it is really a transfer.");
   }
   const expected = expectedIndex(doc);
   const evidence = new Set<MatchEvidence>(["owner"]);
@@ -492,26 +509,13 @@ export function clearDismissedMatches(doc: WorkspaceDocument, now: Date = new Da
 }
 
 /**
- * Set how transactions count, or back to automatic (null). Choosing a
- * spending- or income-type treatment for a matched row undoes its match (the
- * owner has said it isn't a transfer) and remembers that.
+ * Undo the matches of rows the owner has just said aren't transfers (a
+ * spending or income category, or a split), and remember them so they aren't
+ * matched again. Returns how many matches were undone.
  */
-export function setTreatment(doc: WorkspaceDocument, ids: readonly Id<"transaction">[], treatment: Treatment | null, now: Date = new Date()): WorkspaceDocument {
-  if (ids.length === 0) throw new ChangeError("Select the transactions to change.");
-  if (treatment !== null && !TREATMENTS.includes(treatment)) throw new ChangeError("Choose how the transactions count.");
-  const wanted = new Set<string>(ids);
-  const found = doc.transactions.filter((t) => wanted.has(t.id));
-  if (found.length !== wanted.size) throw new ChangeError("Some selected transactions are no longer in this workspace.");
-  const changing = found.filter((t) => t.treatment !== treatment);
-  if (changing.length === 0) return doc;
-  let next: WorkspaceDocument = { ...doc, transactions: doc.transactions.map((t) => (wanted.has(t.id) ? { ...t, treatment } : t)) };
-  let undone = 0;
-  if (treatment !== null && !INTERNAL_TREATMENTS.includes(treatment)) {
-    const affected = next.links.filter((l) => [...l.outIds, ...l.inIds].some((id) => wanted.has(id)));
-    for (const l of affected) next = { ...next, links: next.links.filter((x) => x.id !== l.id), dismissedMatches: dismiss(next, linkGroups(l), now.toISOString()) };
-    undone = affected.length;
-  }
-  const what = treatment === null ? "set back to automatic" : `set as ${treatment}`;
-  const extra = undone ? ` ${undone} match(es) undone.` : "";
-  return appendAudit(next, "treatment.changed", `${changing.length} transaction(s) ${what}.${extra}`, now);
+export function undoLinksFor(doc: WorkspaceDocument, ids: ReadonlySet<string>, now: Date = new Date()): { doc: WorkspaceDocument; undone: number } {
+  const affected = doc.links.filter((l) => [...l.outIds, ...l.inIds].some((id) => ids.has(id)));
+  let next = doc;
+  for (const l of affected) next = { ...next, links: next.links.filter((x) => x.id !== l.id), dismissedMatches: dismiss(next, linkGroups(l), now.toISOString()) };
+  return { doc: next, undone: affected.length };
 }

@@ -69,13 +69,13 @@ describe("migrating version 2 to version 3", () => {
   /** The same workspace as version 2 wrote it. */
   const asV2 = (doc: WorkspaceDocument): Json => {
     const raw = clone(doc);
-    for (const key of ["pdfLayouts", "links", "dismissedMatches", "fxRates"]) delete (raw as Json)[key];
+    for (const key of ["pdfLayouts", "links", "dismissedMatches", "fxRates", "categories", "rules", "beneficiaries", "budgets"]) delete (raw as Json)[key];
     raw.schemaVersion = 2;
     raw.accounts = raw.accounts.map((a) => omit(a, ["identityAliases"]));
     raw.statements = raw.statements.filter((s) => s.format !== "pdf").map((s) => omit(s, ["identity", "fields", "pdf", "expectedRepayment"]));
     raw.transactions = (raw.transactions as Json[])
       .filter((t) => (raw.statements as Json[]).some((s) => s.id === t.statementId) || t.statementId === null)
-      .map((t) => omit(t, ["treatment"]));
+      .map((t) => omit(t, ["category", "suggestion", "splits"]));
     return raw;
   };
 
@@ -88,7 +88,8 @@ describe("migrating version 2 to version 3", () => {
     expect(upgraded.pdfLayouts).toEqual([]);
     expect(upgraded.accounts.every((a) => a.identityAliases.length === 0)).toBe(true);
     expect(upgraded.statements.every((s) => s.identity === null && s.fields.length === 0 && s.pdf === null && s.expectedRepayment === null)).toBe(true);
-    expect(upgraded.transactions).toEqual((v2.transactions as Json[]).map((t) => ({ ...t, treatment: null })));
+    // Later versions add their fields empty: no category is invented by an upgrade.
+    expect(upgraded.transactions).toEqual((v2.transactions as Json[]).map((t) => ({ ...t, category: null, suggestion: null, splits: null })));
     expect(upgraded.household).toEqual(v3.household);
   });
 

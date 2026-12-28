@@ -107,7 +107,7 @@ test("I-3: a card PDF reads its summary, checks credits and debits, and records 
   await expect(details.getByTestId("statement-fields")).toContainText("Payment to be credited by");
   await expect(details.getByTestId("statement-fields")).toContainText("29.9%");
   await details.getByRole("button", { name: "Close" }).click();
-  await page.getByRole("link", { name: "Transactions" }).first().click();
+  await page.getByRole("link", { name: "Income & spending" }).first().click();
   // Three ledger rows: the summary and the repayment notice are never transactions; years cross December/January correctly.
   await expect(page.getByTestId("transaction-row")).toHaveCount(3);
   await expect(page.getByTestId("transaction-row").first()).toContainText("04/01/2026");

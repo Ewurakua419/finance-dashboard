@@ -3,8 +3,9 @@
  * between household accounts are never double-counted, with SYNTHETIC
  * statements only.
  */
+import { clearCategory, setCategory } from "../categories";
 import { describe, expect, it } from "vitest";
-import { counted, expectValid, freshDoc, importFiles, later, T0 } from "../../../tests/support/ledger";
+import { catId, counted, expectValid, freshDoc, importFiles, later, setKey, T0 } from "../../../tests/support/ledger";
 import { EURO_ACCOUNT, hsbcCard, joint, lloyds, savings, templateStatement, type StatementSpec } from "../../../tests/synthetic/household";
 import type { Id } from "../ids";
 import { addManualTransaction, deleteStatements, reassignStatements, updateAccount } from "../ledger";
@@ -27,7 +28,6 @@ import {
   relinkMatch,
   removeFxRate,
   saveFxRate,
-  setTreatment,
   unlinkMatch,
 } from "./index";
 
@@ -154,7 +154,9 @@ describe("I-4: partial and multiple payments, refunds, unrelated and ambiguous d
       file("lloyds.csv", lloyds([{ date: "2026-03-07", description: "SYNTHETIC CHEMIST", out: "80.00" }])),
     );
     expect(doc.links).toHaveLength(0);
-    expect(gbp(doc)).toMatchObject({ spending: 12_000, refunds: 8_000, netSpending: 4_000, income: 0, unresolvedIn: 0 });
+    // The chemist is a health purchase on the bank account (recognised by the built-in classifier),
+    // not the other side of the card refund.
+    expect(gbp(doc)).toMatchObject({ spending: 20_000, refunds: 8_000, netSpending: 12_000, income: 0, unresolvedIn: 0 });
     expect(classifyAll(doc).get(row(doc, "SYNTHETIC SHOES REFUND").id)?.treatment).toBe("refund");
   });
 
@@ -347,23 +349,24 @@ describe("correcting matches: unlink, relink, dismiss, reclassify", () => {
     expect(() => dismissSuggestion(doc, { outIds: [], inIds: [] })).toThrow(/no longer available/);
   });
 
-  it("an owner treatment wins over automatic matching, and undoes a match it contradicts", async () => {
+  it("an owner category wins over automatic matching, and undoes a match it contradicts", async () => {
     const doc = await load(file("card.csv", CARD_PURCHASES), file("lloyds.csv", LLOYDS_REPAYMENT));
     const debit = row(doc, "HSBC CREDIT CARD");
-    const spent = expectValid(setTreatment(doc, [debit.id], "spending", later(1)));
+    const spent = expectValid(setKey(doc, [debit.id], "general-spending", later(1)));
     expect(spent.links).toEqual([]);
-    expect(classifyAll(spent).get(debit.id)).toMatchObject({ treatment: "spending", basis: "owner" });
+    expect(classifyAll(spent).get(debit.id)).toMatchObject({ treatment: "spending", basis: "owner", status: "accepted" });
     expect(refreshMatches(spent).made).toEqual([]);
-    expect(spent.audit.at(-1)?.detail).toBe("1 transaction(s) set as spending. 1 match(es) undone.");
-    // Setting a transfer-type treatment keeps eligibility; back to automatic restores the default.
-    const back = setTreatment(spent, [debit.id], null, later(2));
+    expect(spent.audit.find((a) => a.action === "category.changed")?.detail).toBe("1 transaction(s) given a category by you (Living costs). 1 match(es) undone.");
+    // Back to automatic restores the default; a transfer-type category keeps the row matchable.
+    const back = clearCategory(spent, [debit.id], later(2));
     expect(classifyAll(back).get(debit.id)?.basis).toBe("unresolved");
-    expect(setTreatment(back, [debit.id], null)).toBe(back);
-    const ownerInternal = setTreatment(doc, [debit.id], "card-repayment", later(3));
+    expect(clearCategory(back, [debit.id])).toBe(back);
+    const ownerInternal = setKey(doc, [debit.id], "card-repayment", later(3));
     expect(ownerInternal.links).toHaveLength(1);
-    expect(() => setTreatment(doc, [], null)).toThrow(/Select/);
-    expect(() => setTreatment(doc, ["txn_00000000-0000-4000-8000-000000000000" as Id<"transaction">], null)).toThrow(/no longer/);
-    expect(() => setTreatment(doc, [debit.id], "nonsense" as never)).toThrow(/Choose/);
+    expect(classifyAll(ownerInternal).get(debit.id)).toMatchObject({ basis: "matched", categoryId: catId(doc, "card-repayment") });
+    expect(() => setKey(doc, [], "general-spending")).toThrow(/Select/);
+    expect(() => setKey(doc, ["txn_00000000-0000-4000-8000-000000000000" as Id<"transaction">], "general-spending")).toThrow(/no longer/);
+    expect(() => setCategory(doc, [debit.id], { categoryId: "cat_00000000-0000-4000-8000-000000000000" as Id<"category"> })).toThrow(/no longer in this workspace/);
   });
 
   it("removes a match when a statement is deleted; the surviving side is unmatched again", async () => {
@@ -416,7 +419,7 @@ describe("linking by hand: rules", () => {
     expect(() => linkTransactions(doc, [grocer.id, salary.id])).toThrow(/don't total the same/);
     expect(() => linkTransactions(doc, ["txn_00000000-0000-4000-8000-000000000000" as Id<"transaction">, salary.id])).toThrow(/no longer/);
     expect(() => linkTransactions(doc, Array.from({ length: 21 }, (_, i) => `txn_00000000-0000-4000-8000-${String(i).padStart(12, "0")}` as Id<"transaction">))).toThrow(/up to 20/);
-    const spentGrocer = setTreatment(doc, [grocer.id], "spending");
+    const spentGrocer = setKey(doc, [grocer.id], "general-spending");
     expect(() => linkTransactions(spentGrocer, [grocer.id, salary.id])).toThrow(/don't total|spending or income/);
     const card = doc.accounts.find((a) => a.type === "credit-card");
     if (!card) throw new Error("setup");

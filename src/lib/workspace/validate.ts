@@ -9,7 +9,54 @@
 import { isLocalDate, type LocalDate } from "../dates";
 import { isId, type Id, type IdKind } from "../ids";
 import { isCurrencyCode, type CurrencyCode } from "../money";
+import { BUILT_IN_CATEGORIES, directionProblem, LINKABLE_GROUPS, SPENDING_GROUPS } from "../categories/taxonomy";
+import { rulePayeeProblem } from "../classify/normalise";
 import {
+  FLOW_DIRECTIONS,
+  FREQUENCIES,
+  MAX_COVER_RESERVES,
+  MAX_MERGED_KEYS,
+  MAX_RECURRING,
+  MAX_TAG_RULES,
+  RECURRING_STATES,
+  SPENDING_TYPES,
+  type CashflowSettings,
+  type CoverReserve,
+  type FlowDirection,
+  type Frequency,
+  type RecurringSeries,
+  type RecurringState,
+  type SpendingType,
+  type SpendingTypeRule,
+  ASSIGNMENT_SOURCES,
+  BENEFICIARY_KINDS,
+  CATEGORY_GROUPS,
+  COMMITMENTS,
+  ESSENTIAL_FLAGS,
+  EVIDENCE_MAX_LENGTH,
+  MAX_BENEFICIARIES,
+  MAX_BUDGETS,
+  MAX_CATEGORIES,
+  MAX_RULES,
+  MAX_SPLIT_PARTS,
+  NOTE_MAX_LENGTH,
+  RECURRENCES,
+  RULE_DIRECTIONS,
+  RULE_PAYEE_MAX_TOKENS,
+  type AssignmentSource,
+  type Beneficiary,
+  type BeneficiaryKind,
+  type Budget,
+  type Category,
+  type CategoryAssignment,
+  type CategoryGroup,
+  type CategorySuggestion,
+  type Commitment,
+  type EssentialFlag,
+  type Recurrence,
+  type Rule,
+  type RuleDirection,
+  type SplitPart,
   ACCOUNT_MATCHES,
   ACCOUNT_ORIGINS,
   ACCOUNT_STATUSES,
@@ -88,7 +135,6 @@ import {
   type Link,
   type LinkOrigin,
   type MatchEvidence,
-  type Treatment,
   FX_NOTE_MAX_LENGTH,
   LINK_ORIGINS,
   MATCH_EVIDENCE,
@@ -96,7 +142,6 @@ import {
   MAX_FX_RATES,
   MAX_LINK_LEGS,
   MAX_LINKS,
-  TREATMENTS,
 } from "./schema";
 
 export class InvalidWorkspaceContentError extends Error {
@@ -434,7 +479,7 @@ function statement(value: unknown, path: string): Statement {
 function transaction(value: unknown, path: string): Transaction {
   const o = object(value, path, [
     "id", "accountId", "statementId", "origin", "sourceRow", "sourcePage", "date", "postedDate", "dateBasis",
-    "description", "amount", "currency", "balance", "typeCode", "reference", "duplicateOf", "treatment", "createdAt",
+    "description", "amount", "currency", "balance", "typeCode", "reference", "duplicateOf", "category", "suggestion", "splits", "spendingType", "createdAt",
   ]);
   return {
     id: id("transaction", o.id, `${path}.id`),
@@ -453,9 +498,236 @@ function transaction(value: unknown, path: string): Transaction {
     typeCode: optionalText(o.typeCode, `${path}.typeCode`, SHORT_TEXT_MAX_LENGTH),
     reference: optionalText(o.reference, `${path}.reference`, SHORT_TEXT_MAX_LENGTH),
     duplicateOf: optionalId("transaction", o.duplicateOf, `${path}.duplicateOf`),
-    treatment: o.treatment === null ? null : oneOf<Treatment>(o.treatment, `${path}.treatment`, TREATMENTS),
+    category: o.category === null ? null : assignment(o.category, `${path}.category`),
+    suggestion: o.suggestion === null ? null : suggestion(o.suggestion, `${path}.suggestion`),
+    splits: o.splits === null ? null : array(o.splits, `${path}.splits`, MAX_SPLIT_PARTS).map((p, i) => splitPart(p, `${path}.splits[${i}]`)),
+    spendingType: o.spendingType === null ? null : oneOf<SpendingType>(o.spendingType, `${path}.spendingType`, SPENDING_TYPES),
     createdAt: instant(o.createdAt, `${path}.createdAt`),
   };
+}
+
+function assignment(value: unknown, path: string): CategoryAssignment {
+  const o = object(value, path, ["categoryId", "source", "ruleId", "beneficiaryId", "note", "evidence", "classifierVersion", "at"]);
+  const source = oneOf<AssignmentSource>(o.source, `${path}.source`, ASSIGNMENT_SOURCES);
+  const ruleId = optionalId("rule", o.ruleId, `${path}.ruleId`);
+  if (ruleId !== null && source !== "rule") fail(`${path}.ruleId`, "only a category given by a rule names a rule");
+  const classifierVersion = o.classifierVersion === null ? null : integer(o.classifierVersion, `${path}.classifierVersion`, 1, 1_000_000);
+  if ((classifierVersion !== null) !== (source === "automatic")) fail(`${path}.classifierVersion`, "is set exactly when the category was given automatically");
+  return {
+    categoryId: id("category", o.categoryId, `${path}.categoryId`),
+    source,
+    ruleId,
+    beneficiaryId: optionalId("beneficiary", o.beneficiaryId, `${path}.beneficiaryId`),
+    note: text(o.note, `${path}.note`, NOTE_MAX_LENGTH, true),
+    evidence: text(o.evidence, `${path}.evidence`, EVIDENCE_MAX_LENGTH, true),
+    classifierVersion,
+    at: instant(o.at, `${path}.at`),
+  };
+}
+
+function suggestion(value: unknown, path: string): CategorySuggestion {
+  const o = object(value, path, ["categoryId", "evidence", "classifierVersion"]);
+  return {
+    categoryId: id("category", o.categoryId, `${path}.categoryId`),
+    evidence: text(o.evidence, `${path}.evidence`, EVIDENCE_MAX_LENGTH),
+    classifierVersion: integer(o.classifierVersion, `${path}.classifierVersion`, 1, 1_000_000),
+  };
+}
+
+function splitPart(value: unknown, path: string): SplitPart {
+  const o = object(value, path, ["id", "amount", "categoryId", "beneficiaryId", "note"]);
+  return {
+    id: id("transactionPart", o.id, `${path}.id`),
+    amount: minor(o.amount, `${path}.amount`),
+    categoryId: optionalId("category", o.categoryId, `${path}.categoryId`),
+    beneficiaryId: optionalId("beneficiary", o.beneficiaryId, `${path}.beneficiaryId`),
+    note: text(o.note, `${path}.note`, NOTE_MAX_LENGTH, true),
+  };
+}
+
+const BUILT_IN_GROUP = new Map(BUILT_IN_CATEGORIES.map((b) => [b.key, b.group]));
+
+function category(value: unknown, path: string): Category {
+  const o = object(value, path, ["id", "key", "name", "group", "parentId", "essential", "hidden", "createdAt"]);
+  const key = o.key === null ? null : text(o.key, `${path}.key`, 40);
+  const group = oneOf<CategoryGroup>(o.group, `${path}.group`, CATEGORY_GROUPS);
+  if (key !== null && !BUILT_IN_GROUP.has(key)) fail(`${path}.key`, "is not a built-in category");
+  if (key !== null && BUILT_IN_GROUP.get(key) !== group) fail(`${path}.group`, "a built-in category keeps its group");
+  return {
+    id: id("category", o.id, `${path}.id`),
+    key,
+    name: text(o.name, `${path}.name`, NICKNAME_MAX_LENGTH),
+    group,
+    parentId: optionalId("category", o.parentId, `${path}.parentId`),
+    essential: oneOf<EssentialFlag>(o.essential, `${path}.essential`, ESSENTIAL_FLAGS),
+    hidden: bool(o.hidden, `${path}.hidden`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+  };
+}
+
+function rule(value: unknown, path: string): Rule {
+  const o = object(value, path, ["id", "match", "categoryId", "beneficiaryId", "future", "enabled", "createdFrom", "version", "createdAt", "updatedAt"]);
+  const m = object(o.match, `${path}.match`, ["payee", "direction", "accountId", "typeCode", "reference"]);
+  const direction = oneOf<RuleDirection>(m.direction, `${path}.match.direction`, RULE_DIRECTIONS);
+  const accountId = optionalId("account", m.accountId, `${path}.match.accountId`);
+  const payee = text(m.payee, `${path}.match.payee`, NICKNAME_MAX_LENGTH);
+  const problem = rulePayeeProblem(payee, direction !== "any" && accountId !== null, RULE_PAYEE_MAX_TOKENS);
+  if (problem) fail(`${path}.match.payee`, problem);
+  return {
+    id: id("rule", o.id, `${path}.id`),
+    match: {
+      payee,
+      direction,
+      accountId,
+      typeCode: optionalText(m.typeCode, `${path}.match.typeCode`, SHORT_TEXT_MAX_LENGTH),
+      reference: optionalText(m.reference, `${path}.match.reference`, SHORT_TEXT_MAX_LENGTH),
+    },
+    categoryId: id("category", o.categoryId, `${path}.categoryId`),
+    beneficiaryId: optionalId("beneficiary", o.beneficiaryId, `${path}.beneficiaryId`),
+    future: bool(o.future, `${path}.future`),
+    enabled: bool(o.enabled, `${path}.enabled`),
+    createdFrom: optionalId("transaction", o.createdFrom, `${path}.createdFrom`),
+    version: integer(o.version, `${path}.version`, 1, Number.MAX_SAFE_INTEGER),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+    updatedAt: instant(o.updatedAt, `${path}.updatedAt`),
+  };
+}
+
+const COUNTRY = /^[A-Z]{2}$/;
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+function beneficiary(value: unknown, path: string): Beneficiary {
+  const o = object(value, path, ["id", "nickname", "kind", "country", "recurrence", "commitment", "note", "createdAt"]);
+  if (o.country !== null && (typeof o.country !== "string" || !COUNTRY.test(o.country))) fail(`${path}.country`, "expected a two-letter country code or null");
+  return {
+    id: id("beneficiary", o.id, `${path}.id`),
+    nickname: text(o.nickname, `${path}.nickname`, NICKNAME_MAX_LENGTH),
+    kind: oneOf<BeneficiaryKind>(o.kind, `${path}.kind`, BENEFICIARY_KINDS),
+    country: o.country,
+    recurrence: oneOf<Recurrence>(o.recurrence, `${path}.recurrence`, RECURRENCES),
+    commitment: oneOf<Commitment>(o.commitment, `${path}.commitment`, COMMITMENTS),
+    note: text(o.note, `${path}.note`, NOTE_MAX_LENGTH, true),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+  };
+}
+
+function budget(value: unknown, path: string): Budget {
+  const o = object(value, path, ["id", "categoryId", "currency", "monthlyAmount", "fromMonth", "note", "createdAt"]);
+  if (typeof o.fromMonth !== "string" || !MONTH.test(o.fromMonth)) fail(`${path}.fromMonth`, "expected a YYYY-MM month");
+  return {
+    id: id("budget", o.id, `${path}.id`),
+    categoryId: id("category", o.categoryId, `${path}.categoryId`),
+    currency: currency(o.currency, `${path}.currency`),
+    monthlyAmount: integer(o.monthlyAmount, `${path}.monthlyAmount`, 1, Number.MAX_SAFE_INTEGER),
+    fromMonth: o.fromMonth,
+    note: text(o.note, `${path}.note`, NOTE_MAX_LENGTH, true),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+  };
+}
+
+/** Normalised payee words as the app writes them: capitals, digits and single spaces. */
+const PAYEE_KEY = /^[A-Z0-9&'.\-]+( [A-Z0-9&'.\-]+)*$/;
+
+function payeeKeyText(value: unknown, path: string): string {
+  const key = text(value, path, NICKNAME_MAX_LENGTH);
+  if (!PAYEE_KEY.test(key)) fail(path, "expected payee words in capitals separated by single spaces");
+  return key;
+}
+
+function optionalPositive(value: unknown, path: string): number | null {
+  return value === null ? null : integer(value, path, 1, Number.MAX_SAFE_INTEGER);
+}
+
+function recurringSeries(value: unknown, path: string): RecurringSeries {
+  const o = object(value, path, ["id", "payeeKey", "mergedKeys", "direction", "currency", "accountId", "amountMin", "amountMax", "state", "name", "frequency", "essential", "createdAt", "updatedAt"]);
+  const amountMin = optionalPositive(o.amountMin, `${path}.amountMin`);
+  const amountMax = optionalPositive(o.amountMax, `${path}.amountMax`);
+  if (amountMin !== null && amountMax !== null && amountMin > amountMax) fail(`${path}.amountMax`, "the largest amount can't be below the smallest");
+  const payeeKey = payeeKeyText(o.payeeKey, `${path}.payeeKey`);
+  const mergedKeys = array(o.mergedKeys, `${path}.mergedKeys`, MAX_MERGED_KEYS).map((k, i) => payeeKeyText(k, `${path}.mergedKeys[${i}]`));
+  if (new Set([payeeKey, ...mergedKeys]).size !== mergedKeys.length + 1) fail(`${path}.mergedKeys`, "each payee wording appears once");
+  return {
+    id: id("recurring", o.id, `${path}.id`),
+    payeeKey,
+    mergedKeys,
+    direction: oneOf<FlowDirection>(o.direction, `${path}.direction`, FLOW_DIRECTIONS),
+    currency: currency(o.currency, `${path}.currency`),
+    accountId: optionalId("account", o.accountId, `${path}.accountId`),
+    amountMin,
+    amountMax,
+    state: oneOf<RecurringState>(o.state, `${path}.state`, RECURRING_STATES),
+    name: text(o.name, `${path}.name`, NICKNAME_MAX_LENGTH),
+    frequency: o.frequency === null ? null : oneOf<Frequency>(o.frequency, `${path}.frequency`, FREQUENCIES),
+    essential: bool(o.essential, `${path}.essential`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+    updatedAt: instant(o.updatedAt, `${path}.updatedAt`),
+  };
+}
+
+function spendingTypeRule(value: unknown, path: string): SpendingTypeRule {
+  const o = object(value, path, ["id", "payeeKey", "direction", "type", "createdAt"]);
+  return {
+    id: id("tagRule", o.id, `${path}.id`),
+    payeeKey: payeeKeyText(o.payeeKey, `${path}.payeeKey`),
+    direction: oneOf<FlowDirection>(o.direction, `${path}.direction`, FLOW_DIRECTIONS),
+    type: oneOf<SpendingType>(o.type, `${path}.type`, SPENDING_TYPES),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+  };
+}
+
+function coverReserve(value: unknown, path: string): CoverReserve {
+  const o = object(value, path, ["id", "accountId", "currency", "amount", "note"]);
+  return {
+    id: id("reserve", o.id, `${path}.id`),
+    accountId: optionalId("account", o.accountId, `${path}.accountId`),
+    currency: currency(o.currency, `${path}.currency`),
+    amount: integer(o.amount, `${path}.amount`, 1, Number.MAX_SAFE_INTEGER),
+    note: text(o.note, `${path}.note`, NOTE_MAX_LENGTH, true),
+  };
+}
+
+function cashflowSettings(value: unknown, path: string): CashflowSettings {
+  const o = object(value, path, ["changeThresholdPercent", "coverExcludedAccountIds", "coverReserves", "essentialMonthly"]);
+  let essentialMonthly: CashflowSettings["essentialMonthly"] = null;
+  if (o.essentialMonthly !== null) {
+    const e = object(o.essentialMonthly, `${path}.essentialMonthly`, ["currency", "amount"]);
+    essentialMonthly = { currency: currency(e.currency, `${path}.essentialMonthly.currency`), amount: integer(e.amount, `${path}.essentialMonthly.amount`, 1, Number.MAX_SAFE_INTEGER) };
+  }
+  const coverExcludedAccountIds = array(o.coverExcludedAccountIds, `${path}.coverExcludedAccountIds`, MAX_ACCOUNTS).map((a, i) => id("account", a, `${path}.coverExcludedAccountIds[${i}]`));
+  if (new Set(coverExcludedAccountIds).size !== coverExcludedAccountIds.length) fail(`${path}.coverExcludedAccountIds`, "an account is listed twice");
+  const coverReserves = array(o.coverReserves, `${path}.coverReserves`, MAX_COVER_RESERVES).map((r, i) => coverReserve(r, `${path}.coverReserves[${i}]`));
+  unique(coverReserves, `${path}.coverReserves`);
+  return {
+    changeThresholdPercent: integer(o.changeThresholdPercent, `${path}.changeThresholdPercent`, 1, 100),
+    coverExcludedAccountIds,
+    coverReserves,
+    essentialMonthly,
+  };
+}
+
+function checkCashflowRelations(doc: Omit<WorkspaceDocument, "audit">, accounts: ReadonlyMap<string, Account>): void {
+  const identities = new Set<string>();
+  doc.recurring.forEach((r, i) => {
+    const path = `workspace.recurring[${i}]`;
+    if (r.accountId !== null && !accounts.has(r.accountId)) fail(`${path}.accountId`, "refers to an account that does not exist");
+    for (const key of [r.payeeKey, ...r.mergedKeys]) {
+      const identity = `${key}|${r.direction}|${r.currency}|${r.accountId ?? ""}|${r.amountMin ?? ""}|${r.amountMax ?? ""}`;
+      if (identities.has(identity)) fail(path, "the same payments are already in another regular payment");
+      identities.add(identity);
+    }
+  });
+  const tags = new Set<string>();
+  doc.spendingTypeRules.forEach((r, i) => {
+    const key = `${r.payeeKey}|${r.direction}`;
+    if (tags.has(key)) fail(`workspace.spendingTypeRules[${i}]`, "recorded twice");
+    tags.add(key);
+  });
+  doc.cashflow.coverExcludedAccountIds.forEach((a, i) => {
+    if (!accounts.has(a)) fail(`workspace.cashflow.coverExcludedAccountIds[${i}]`, "refers to an account that does not exist");
+  });
+  doc.cashflow.coverReserves.forEach((r, i) => {
+    if (r.accountId !== null && !accounts.has(r.accountId)) fail(`workspace.cashflow.coverReserves[${i}].accountId`, "refers to an account that does not exist");
+  });
 }
 
 function transactionIds(value: unknown, path: string, min: number): Id<"transaction">[] {
@@ -680,6 +952,8 @@ function checkRelations(doc: Omit<WorkspaceDocument, "audit">): void {
       fail(`${path}`, "each side of a match across currencies must be in one currency");
     }
   });
+  checkCategoryRelations(doc, accounts, linked);
+  checkCashflowRelations(doc, accounts);
   const dismissed = new Set<string>();
   doc.dismissedMatches.forEach((d, i) => {
     const key = d.ids.join("|");
@@ -706,6 +980,94 @@ function unique<T extends { id: string }>(items: readonly T[], path: string): vo
   }
 }
 
+/** Categories, assignments, splits, rules, beneficiaries and monthly amounts (Phase 5). */
+function checkCategoryRelations(
+  doc: Omit<WorkspaceDocument, "audit">,
+  accounts: ReadonlyMap<string, Account>,
+  linked: ReadonlySet<string>,
+): void {
+  const categories = new Map<string, Category>(doc.categories.map((c) => [c.id, c]));
+  const keys = new Set<string>();
+  const names = new Set<string>();
+  doc.categories.forEach((c, i) => {
+    const path = `workspace.categories[${i}]`;
+    if (c.key !== null) {
+      if (keys.has(c.key)) fail(`${path}.key`, "recorded twice");
+      keys.add(c.key);
+    }
+    const name = `${c.parentId ?? ""}|${c.name.toLowerCase()}`;
+    if (names.has(name)) fail(`${path}.name`, "another category with the same parent has this name");
+    names.add(name);
+    if (c.parentId !== null) {
+      const parent = categories.get(c.parentId);
+      if (!parent) fail(`${path}.parentId`, "refers to a category that does not exist");
+      if (parent.id === c.id || parent.parentId !== null) fail(`${path}.parentId`, "subcategories go one level deep");
+      if (parent.group !== c.group) fail(`${path}.parentId`, "a subcategory is in the same group as its parent");
+    }
+  });
+  for (const b of BUILT_IN_CATEGORIES) if (!keys.has(b.key)) fail("workspace.categories", `the built-in category "${b.key}" is missing`);
+  const beneficiaries = new Set<string>(doc.beneficiaries.map((b) => b.id));
+  const rules = new Set<string>(doc.rules.map((r) => r.id));
+  const parts = new Set<string>();
+  const categoryFor = (categoryId: string, amount: number, path: string): Category => {
+    const c = categories.get(categoryId);
+    if (!c) fail(path, "refers to a category that does not exist");
+    const problem = directionProblem(c.group, amount);
+    if (problem) fail(path, problem);
+    return c;
+  };
+  doc.transactions.forEach((t, i) => {
+    const path = `workspace.transactions[${i}]`;
+    if (t.category) {
+      const c = categoryFor(t.category.categoryId, t.amount, `${path}.category.categoryId`);
+      if (t.category.ruleId !== null && !rules.has(t.category.ruleId)) fail(`${path}.category.ruleId`, "refers to a rule that does not exist");
+      if (t.category.beneficiaryId !== null && !beneficiaries.has(t.category.beneficiaryId)) fail(`${path}.category.beneficiaryId`, "refers to a beneficiary who does not exist");
+      if (linked.has(t.id) && t.category.source !== "automatic" && !LINKABLE_GROUPS.has(c.group)) {
+        fail(`${path}.category`, "a matched transfer can't also be spending or income");
+      }
+    }
+    if (t.suggestion) categoryFor(t.suggestion.categoryId, t.amount, `${path}.suggestion.categoryId`);
+    if (t.splits !== null) {
+      if (t.splits.length < 2) fail(`${path}.splits`, "a split has at least two parts");
+      if (t.category !== null) fail(`${path}.category`, "a split transaction has its categories on its parts");
+      if (linked.has(t.id)) fail(`${path}.splits`, "a matched transfer can't be split");
+      let total = 0;
+      t.splits.forEach((p, j) => {
+        const pp = `${path}.splits[${j}]`;
+        if (parts.has(p.id)) fail(`${pp}.id`, "duplicate identifier");
+        parts.add(p.id);
+        if (p.amount === 0 || Math.sign(p.amount) !== Math.sign(t.amount)) fail(`${pp}.amount`, "each part goes the same way as the transaction and isn't zero");
+        total += p.amount;
+        if (p.categoryId !== null) categoryFor(p.categoryId, p.amount, `${pp}.categoryId`);
+        if (p.beneficiaryId !== null && !beneficiaries.has(p.beneficiaryId)) fail(`${pp}.beneficiaryId`, "refers to a beneficiary who does not exist");
+      });
+      if (total !== t.amount) fail(`${path}.splits`, "the parts must add up exactly to the transaction");
+    }
+  });
+  doc.rules.forEach((r, i) => {
+    const path = `workspace.rules[${i}]`;
+    const c = categories.get(r.categoryId);
+    if (!c) fail(`${path}.categoryId`, "refers to a category that does not exist");
+    const dirs = r.match.direction === "any" ? [-1, 1] : [r.match.direction === "in" ? 1 : -1];
+    for (const d of dirs) {
+      const problem = directionProblem(c.group, d);
+      if (problem) fail(`${path}.categoryId`, `${problem}${r.match.direction === "any" ? " Make the rule for money in or money out only." : ""}`);
+    }
+    if (r.match.accountId !== null && !accounts.has(r.match.accountId)) fail(`${path}.match.accountId`, "refers to an account that does not exist");
+    if (r.beneficiaryId !== null && !beneficiaries.has(r.beneficiaryId)) fail(`${path}.beneficiaryId`, "refers to a beneficiary who does not exist");
+  });
+  const budgetKeys = new Set<string>();
+  doc.budgets.forEach((b, i) => {
+    const path = `workspace.budgets[${i}]`;
+    const c = categories.get(b.categoryId);
+    if (!c) fail(`${path}.categoryId`, "refers to a category that does not exist");
+    if (!SPENDING_GROUPS.has(c.group)) fail(`${path}.categoryId`, "monthly amounts are for spending, giving, tax or charges categories");
+    const key = `${b.categoryId}|${b.currency}|${b.fromMonth}`;
+    if (budgetKeys.has(key)) fail(path, "recorded twice");
+    budgetKeys.add(key);
+  });
+}
+
 export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
   const o = object(value, "workspace", [
     "schema",
@@ -726,6 +1088,13 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     "links",
     "dismissedMatches",
     "fxRates",
+    "categories",
+    "rules",
+    "beneficiaries",
+    "budgets",
+    "recurring",
+    "spendingTypeRules",
+    "cashflow",
     "audit",
   ]);
   if (o.schema !== WORKSPACE_SCHEMA) fail("workspace.schema", "not a Household Finance workspace");
@@ -751,6 +1120,19 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
   const fxRates = array(o.fxRates, "workspace.fxRates", MAX_FX_RATES).map((r, i) => fxRate(r, `workspace.fxRates[${i}]`));
   unique(links, "workspace.links");
   unique(fxRates, "workspace.fxRates");
+  const categories = array(o.categories, "workspace.categories", MAX_CATEGORIES).map((c, i) => category(c, `workspace.categories[${i}]`));
+  const rules = array(o.rules, "workspace.rules", MAX_RULES).map((r, i) => rule(r, `workspace.rules[${i}]`));
+  const beneficiaries = array(o.beneficiaries, "workspace.beneficiaries", MAX_BENEFICIARIES).map((b, i) => beneficiary(b, `workspace.beneficiaries[${i}]`));
+  const budgets = array(o.budgets, "workspace.budgets", MAX_BUDGETS).map((b, i) => budget(b, `workspace.budgets[${i}]`));
+  unique(categories, "workspace.categories");
+  unique(rules, "workspace.rules");
+  unique(beneficiaries, "workspace.beneficiaries");
+  unique(budgets, "workspace.budgets");
+  const recurring = array(o.recurring, "workspace.recurring", MAX_RECURRING).map((r, i) => recurringSeries(r, `workspace.recurring[${i}]`));
+  const spendingTypeRules = array(o.spendingTypeRules, "workspace.spendingTypeRules", MAX_TAG_RULES).map((r, i) => spendingTypeRule(r, `workspace.spendingTypeRules[${i}]`));
+  unique(recurring, "workspace.recurring");
+  unique(spendingTypeRules, "workspace.spendingTypeRules");
+  const cashflow = cashflowSettings(o.cashflow, "workspace.cashflow");
   const result = {
     schema: WORKSPACE_SCHEMA,
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -770,6 +1152,13 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     links,
     dismissedMatches,
     fxRates,
+    categories,
+    rules,
+    beneficiaries,
+    budgets,
+    recurring,
+    spendingTypeRules,
+    cashflow,
     audit,
   } satisfies WorkspaceDocument;
   checkRelations(result);

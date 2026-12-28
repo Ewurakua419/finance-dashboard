@@ -6,7 +6,10 @@ import { accountLabel, deleteManualTransactions, filterTransactions, monthsWithT
 import type { Id } from "@/lib/ids";
 import type { SessionSnapshot } from "@/lib/session/controller";
 import { TREATMENTS, type Transaction, type Treatment } from "@/lib/workspace/schema";
-import { BASIS_LABELS, classifyAll, linkTransactions, setTreatment, TREATMENT_LABELS, TREATMENT_SHORT, unlinkMatch } from "@/lib/reconcile";
+import { acceptSuggestions } from "@/lib/categories";
+import { BASIS_LABELS, CATEGORY_STATUSES, classifyAll, linkTransactions, STATUS_LABELS, TREATMENT_LABELS, TREATMENT_SHORT, unlinkMatch, type CategoryStatus } from "@/lib/reconcile";
+import { CategoryDialog } from "@/components/categories/CategoryDialog";
+import { categoryLabel, CategorySelect, StatusChip } from "@/components/categories/shared";
 import Link from "next/link";
 import { useSessionController } from "@/components/session/SessionProvider";
 import { formatDate, formatMagnitude, formatMinor, plural } from "@/components/common/format";
@@ -15,10 +18,16 @@ import { AddTransactionDialog } from "./AddTransactionDialog";
 type OpenSnapshot = Extract<SessionSnapshot, { kind: "open" }>;
 type Period = "all" | "custom" | string; // a "YYYY-MM" month key
 type CountsAs = "all" | "matched" | "unresolved" | "owner" | Treatment;
+type StatusFilter = "all" | "attention" | CategoryStatus;
+const ATTENTION_STATUSES: readonly CategoryStatus[] = ["suggested", "needs-purpose", "pending-transfer", "pending-card", "cash"];
 
 export const PAGE_SIZE = 100;
 
-/** Transactions (PRD §4.3, §14): actual dates, Money in and Money out kept apart, never mixing currencies. */
+/**
+ * Transactions (PRD §4.3, §6.4, §14): actual dates, Money in and Money out
+ * kept apart, never mixing currencies; each row's category, its status and
+ * why, with a picker for one row or many.
+ */
 export function TransactionsView({ session }: { session: OpenSnapshot }) {
   const controller = useSessionController();
   const doc = session.document;
@@ -34,7 +43,9 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
   const [message, setMessage] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [countsAs, setCountsAs] = useState<CountsAs>("all");
-  const [bulkTreatment, setBulkTreatment] = useState<string>("");
+  const [status, setStatus] = useState<StatusFilter>("all");
+  const [categoryFilter, setCategoryFilter] = useState<string>("");
+  const [choosing, setChoosing] = useState<readonly Id<"transaction">[] | null>(null);
   const busy = session.busy !== null;
   const classes = useMemo(() => classifyAll(doc), [doc]);
 
@@ -59,14 +70,24 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
   }, [account, period, from, to, search, showHidden]);
   const rows = useMemo(() => {
     const listed = filterTransactions(doc, filter);
-    if (countsAs === "all") return listed;
+    if (countsAs === "all" && status === "all" && categoryFilter === "") return listed;
+    const inCategory = (id: string | null) => {
+      if (categoryFilter === "none") return id === null;
+      if (id === null) return false;
+      const c = doc.categories.find((x) => x.id === id);
+      return id === categoryFilter || c?.parentId === categoryFilter;
+    };
     return listed.filter((t) => {
       const c = classes.get(t.id);
       if (!c) return false;
-      if (countsAs === "matched" || countsAs === "unresolved" || countsAs === "owner") return c.basis === countsAs;
-      return c.treatment === countsAs;
+      if (countsAs === "matched" || countsAs === "unresolved" || countsAs === "owner") {
+        if (c.basis !== countsAs) return false;
+      } else if (countsAs !== "all" && c.treatment !== countsAs) return false;
+      if (status === "attention" ? !ATTENTION_STATUSES.includes(c.status) && !(c.status === "split" && c.parts?.some((p) => p.categoryId === null)) : status !== "all" && c.status !== status) return false;
+      if (categoryFilter !== "" && !(c.parts ? c.parts.some((p) => inCategory(p.categoryId)) : inCategory(c.categoryId))) return false;
+      return true;
     });
-  }, [doc, filter, countsAs, classes]);
+  }, [doc, filter, countsAs, status, categoryFilter, classes]);
   const totals = useMemo(() => totalsByCurrency(rows), [rows]);
   const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const current = Math.min(page, pages - 1);
@@ -89,10 +110,10 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
     if (apply(`Link ${plural(selectedRows.length, "transaction")} as one payment`, (d, now) => ({ doc: linkTransactions(d, selectedRows, now).doc, value: null }), "Linked as one payment between your accounts: counted once, not as spending or income.")) setSelected(new Set());
   }
 
-  function treatSelected() {
-    if (bulkTreatment === "") return;
-    const value = bulkTreatment === "automatic" ? null : (bulkTreatment as Treatment);
-    if (apply(`Change how ${plural(selectedRows.length, "transaction")} count`, (d, now) => ({ doc: setTreatment(d, selectedRows, value, now), value: null }))) setSelected(new Set());
+  const selectedWithSuggestion = rows.filter((t) => selected.has(t.id) && t.suggestion !== null && t.splits === null && (t.category === null || t.category.source === "automatic")).map((t) => t.id);
+
+  function acceptSelected() {
+    if (apply(`Accept ${plural(selectedWithSuggestion.length, "suggestion")}`, (d, now) => ({ doc: acceptSuggestions(d, selectedWithSuggestion, now).doc, value: null }), `${plural(selectedWithSuggestion.length, "suggestion")} accepted.`)) setSelected(new Set());
   }
 
   function matchedWith(t: Transaction): string {
@@ -188,6 +209,23 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
               ))}
             </select>
           </label>
+          <label className="inline-select">
+            Status{" "}
+            <select value={status} onChange={(e) => change(setStatus)(e.target.value as StatusFilter)} data-testid="filter-status">
+              <option value="all">Any status</option>
+              <option value="attention">Needs attention</option>
+              {CATEGORY_STATUSES.map((x) => (
+                <option key={x} value={x}>{STATUS_LABELS[x]}</option>
+              ))}
+            </select>
+          </label>
+          <label className="inline-select">
+            Category{" "}
+            <CategorySelect doc={doc} amounts={[]} value={categoryFilter === "none" ? "" : categoryFilter} onChange={(v) => change(setCategoryFilter)(v)} label="Category" testId="filter-category" allowNone="Any category" />
+          </label>
+          <label className="checkbox">
+            <input type="checkbox" checked={categoryFilter === "none"} onChange={(e) => change(setCategoryFilter)(e.target.checked ? "none" : "")} data-testid="filter-no-category" /> No category yet
+          </label>
           <label className="checkbox">
             <input type="checkbox" checked={showHidden} onChange={(e) => change(setShowHidden)(e.target.checked)} data-testid="show-hidden" /> Show rows already counted from another statement
           </label>
@@ -229,18 +267,11 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
           <button type="button" className="button button-secondary" disabled={busy || selectedRows.length < 2} onClick={linkSelected} data-testid="link-selected">
             Link as one payment between my accounts
           </button>
-          <label className="inline-select">
-            Set selected to{" "}
-            <select value={bulkTreatment} onChange={(e) => setBulkTreatment(e.target.value)} data-testid="bulk-treatment">
-              <option value="">Choose…</option>
-              <option value="automatic">Automatic</option>
-              {TREATMENTS.map((t) => (
-                <option key={t} value={t}>{TREATMENT_LABELS[t]}</option>
-              ))}
-            </select>
-          </label>
-          <button type="button" className="button button-secondary" disabled={busy || selectedRows.length === 0 || bulkTreatment === ""} onClick={treatSelected} data-testid="apply-treatment">
-            Apply
+          <button type="button" className="button button-secondary" disabled={busy || selectedRows.length === 0} onClick={() => setChoosing(selectedRows)} data-testid="bulk-category">
+            Choose a category for selected
+          </button>
+          <button type="button" className="button button-secondary" disabled={busy || selectedWithSuggestion.length === 0} onClick={acceptSelected} data-testid="accept-suggestions">
+            Accept suggestions ({selectedWithSuggestion.length})
           </button>
           {selectedRows.length > 0 && (
             <button type="button" className="button button-secondary" onClick={() => setSelected(new Set())}>Clear selection</button>
@@ -263,6 +294,7 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
                     <th scope="col" className="num">Money in</th>
                     <th scope="col" className="num">Money out</th>
                     <th scope="col" className="num">Balance</th>
+                    <th scope="col">Category</th>
                     <th scope="col">Counts as</th>
                     <th scope="col">Source</th>
                   </tr>
@@ -290,24 +322,43 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
                         <td className="num">{t.amount > 0 ? formatMagnitude(t.amount, t.currency) : ""}</td>
                         <td className="num">{t.amount < 0 ? formatMagnitude(t.amount, t.currency) : ""}</td>
                         <td className="num">{t.balance === null ? "" : formatMinor(t.balance, t.currency)}</td>
+                        <td className="category-cell" data-testid="category-cell">
+                          {t.duplicateOf === null && classes.get(t.id) && (() => {
+                            const c = classes.get(t.id);
+                            if (!c) return null;
+                            const beneficiary = c.beneficiaryId ? doc.beneficiaries.find((b) => b.id === c.beneficiaryId)?.nickname : undefined;
+                            return (
+                              <>
+                                {c.parts ? (
+                                  <ul className="field-note" data-testid="split-summary">
+                                    {c.parts.map((p, i) => (
+                                      <li key={i}>{formatMagnitude(p.amount, t.currency)}: {p.categoryId ? categoryLabel(doc, p.categoryId) : "no category yet"}</li>
+                                    ))}
+                                  </ul>
+                                ) : (
+                                  <span className="category-name" data-testid="category-name">{c.categoryId ? categoryLabel(doc, c.categoryId) : "No category yet"}</span>
+                                )}{" "}
+                                <StatusChip status={c.status} />
+                                {beneficiary && <div className="field-note">For {beneficiary}</div>}
+                                {t.category?.note && <div className="field-note">{t.category.note}</div>}
+                                {c.status === "suggested" && t.suggestion && (
+                                  <div className="field-note" data-testid="row-suggestion">Suggested: {categoryLabel(doc, t.suggestion.categoryId)} ({t.suggestion.evidence})</div>
+                                )}
+                                {(c.status === "automatic" || c.status === "rule" || c.status === "cash") && t.category && <div className="field-note">Why: {t.category.evidence}</div>}
+                                <button type="button" className="button button-secondary" disabled={busy} onClick={() => setChoosing([t.id])} aria-label={`Choose a category for ${t.description}`} data-testid="choose-category">
+                                  {c.status === "suggested" || c.status === "needs-purpose" || c.status === "cash" ? "Choose…" : "Change…"}
+                                </button>
+                              </>
+                            );
+                          })()}
+                        </td>
                         <td data-testid="counts-as">
                           {t.duplicateOf === null && classes.get(t.id) && (() => {
                             const c = classes.get(t.id);
                             if (!c) return null;
-                            const auto = c.basis === "owner" ? null : TREATMENT_SHORT[c.treatment];
                             return (
                               <>
-                                <select
-                                  aria-label={`How ${t.description} counts`}
-                                  value={t.treatment ?? ""}
-                                  disabled={busy}
-                                  onChange={(e) => apply("Change how a transaction counts", (d, now) => ({ doc: setTreatment(d, [t.id], e.target.value === "" ? null : (e.target.value as Treatment), now), value: null }))}
-                                >
-                                  <option value="">{auto ? `Automatic: ${auto}` : "Automatic"}</option>
-                                  {TREATMENTS.map((x) => (
-                                    <option key={x} value={x}>{TREATMENT_SHORT[x]}</option>
-                                  ))}
-                                </select>
+                                <span>{c.parts ? "Split" : TREATMENT_SHORT[c.treatment]}</span>
                                 <div className="field-note">
                                   {c.basis === "unresolved" ? <Link href="/reconciliation/#matches">{BASIS_LABELS.unresolved}</Link> : BASIS_LABELS[c.basis]}
                                 </div>
@@ -340,6 +391,19 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
           </>
         )}
       </section>
+      {choosing && (
+        <CategoryDialog
+          doc={doc}
+          ids={choosing}
+          onClose={() => setChoosing(null)}
+          onDone={(text) => {
+            setChoosing(null);
+            setSelected(new Set());
+            setMessage(null);
+            setNotice(text);
+          }}
+        />
+      )}
       {adding && <AddTransactionDialog doc={doc} defaultAccount={filter.account && filter.account !== "unassigned" ? filter.account : null} onClose={() => setAdding(false)} />}
     </>
   );

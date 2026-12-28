@@ -26,6 +26,7 @@ import { MAX_PDF_BYTES, type PageText } from "../pdf/model";
 import type { PdfPreview } from "../pdf/pdf-layouts";
 import { readPdfStatement, type PdfDiagnostics } from "../pdf/statement";
 import type { Link, PdfLayout } from "../workspace/schema";
+import { categoriseNew } from "../classify/auto";
 import { refreshMatches } from "../reconcile/match";
 
 export const MAX_FILES_PER_BATCH = 100;
@@ -305,13 +306,18 @@ function importOne(doc: WorkspaceDocument, request: ImportRequest, now: Date): {
     typeCode: row.typeCode,
     reference: row.reference,
     duplicateOf: null,
-    treatment: null,
+    category: null,
+    suggestion: null,
+    splits: null,
+    spendingType: null,
     createdAt,
   }));
   next = { ...next, statements: [...next.statements, statement], transactions: [...next.transactions, ...transactions] };
   if (account) next = recomputeDuplicates(next, new Set([account.id]));
   const ids = new Set(transactions.map((t) => t.id));
   const duplicates = next.transactions.filter((t) => ids.has(t.id) && t.duplicateOf !== null).length;
+  // Rules for future statements first, then the built-in classifier and suggestions (PRD §6.2, §6.3).
+  next = categoriseNew(next, ids, now).doc;
   next = appendAudit(
     next,
     "statement.imported",
@@ -444,8 +450,17 @@ export function replaceStatement(doc: WorkspaceDocument, oldId: Id<"statement">,
     const next = candidates?.shift();
     if (next) map.set(t.id, next.id);
   }
-  const treatments = new Map<string, Transaction["treatment"]>();
-  for (const t of oldRows) if (t.treatment !== null && map.has(t.id)) treatments.set(map.get(t.id) as string, t.treatment);
+  // The owner's own categories, rule categories, splits and spending-type tags move to the identical new rows.
+  type Carried = Partial<Pick<Transaction, "category" | "suggestion" | "splits" | "spendingType">>;
+  const treatments = new Map<string, Carried>();
+  for (const t of oldRows) {
+    if (!map.has(t.id)) continue;
+    const carried: Carried = {
+      ...(t.splits !== null || (t.category !== null && t.category.source !== "automatic") ? { category: t.category, suggestion: null, splits: t.splits } : {}),
+      ...(t.spendingType !== null ? { spendingType: t.spendingType } : {}),
+    };
+    if (Object.keys(carried).length > 0) treatments.set(map.get(t.id) as string, carried);
+  }
   // Owner links (and kept automatic ones) move with their rows; the rest go, and matching runs again.
   const oldIds = new Set<string>(oldRows.map((t) => t.id));
   let linksKept = 0;
@@ -470,7 +485,7 @@ export function replaceStatement(doc: WorkspaceDocument, oldId: Id<"statement">,
     links,
     transactions: imported.transactions
       .filter((t) => t.statementId !== old.id)
-      .map((t) => (treatments.has(t.id) ? { ...t, treatment: treatments.get(t.id) ?? null } : t)),
+      .map((t) => (treatments.has(t.id) ? { ...t, ...treatments.get(t.id) } : t)),
     statements: imported.statements.filter((s) => s.id !== old.id),
     dismissedMatches: imported.dismissedMatches.map((d) => ({ ...d, ids: d.ids.map((id) => map.get(id) ?? id).sort() as Id<"transaction">[] })),
   };

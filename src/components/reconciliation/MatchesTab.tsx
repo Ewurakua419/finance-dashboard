@@ -12,12 +12,12 @@ import {
   linkTransactions,
   matchSuggestions,
   relinkMatch,
-  setTreatment,
   SUGGESTION_REASON_TEXT,
   TREATMENT_LABELS,
   unlinkMatch,
   type Suggestion,
 } from "@/lib/reconcile";
+import { categoryByKey, setCategory } from "@/lib/categories";
 import type { SessionSnapshot } from "@/lib/session/controller";
 import type { Link, Transaction } from "@/lib/workspace/schema";
 import { useSessionController } from "@/components/session/SessionProvider";
@@ -56,7 +56,7 @@ export function MatchesTab({ session }: { session: OpenSnapshot }) {
   const link = (s: Suggestion) => run("Link a suggested match", (d, now) => ({ doc: linkTransactions(d, [...s.outIds, ...s.inIds], now).doc, value: null }), "Linked. They are no longer counted as spending or income.");
   const dismiss = (s: Suggestion) => run("Turn down a suggested match", (d, now) => ({ doc: dismissSuggestion(d, s, now), value: null }), "Turned down. It won't be suggested again.");
   const notInternal = (t: Transaction) =>
-    run("Mark as not a transfer", (d, now) => ({ doc: setTreatment(d, [t.id], t.amount > 0 ? "money-in" : "money-out", now), value: null }), "Marked as an ordinary payment. Set its exact category on the Transactions page.");
+    run("Mark as not a transfer", (d, now) => ({ doc: setCategory(d, [t.id], { categoryId: categoryByKey(d, "unclassified").id }, now), value: null }), "Marked as an ordinary payment, not between your accounts. Choose what it was for on the Income & spending page.");
 
   const linkBlock = (l: Link, auto: boolean) => (
     <li key={l.id} className="match-item" data-testid={auto ? "automatic-match" : "confirmed-match"}>

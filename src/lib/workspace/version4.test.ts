@@ -1,14 +1,16 @@
 /**
- * Data version 4 (Phase 4): strict validation of matches between accounts,
- * dismissed matches, the owner's treatments and exchange rates. A file that
+ * The records Phase 4 added (data version 4), as the current version
+ * validates them: matches between accounts, dismissed matches, the owner's
+ * category choice (a "treatment" in version 4) and exchange rates. A file that
  * breaks any rule is refused whole, so a tampered or damaged workspace can't
  * count money twice. SYNTHETIC data only.
  */
 import { beforeAll, describe, expect, it } from "vitest";
 import { counted, expectValid, freshDoc, importFiles, T0 } from "../../../tests/support/ledger";
 import { EURO_ACCOUNT, hsbcCard, joint, lloyds, templateStatement, type StatementSpec } from "../../../tests/synthetic/household";
-import { dismissSuggestion, saveFxRate, setTreatment } from "../reconcile";
-import { InvalidWorkspaceContentError, migrateToCurrent, validateWorkspaceDocument, type WorkspaceDocument } from "./index";
+import { categoryByKey, setCategory } from "../categories";
+import { dismissSuggestion, saveFxRate } from "../reconcile";
+import { CURRENT_SCHEMA_VERSION, InvalidWorkspaceContentError, migrateToCurrent, validateWorkspaceDocument, type WorkspaceDocument } from "./index";
 
 type Json = Record<string, unknown>;
 type Raw = Json & { links: Json[]; dismissedMatches: Json[]; fxRates: Json[]; transactions: Json[] };
@@ -39,7 +41,7 @@ beforeAll(async () => {
   const interest = find("SYNTHETIC INTEREST");
   if (!toJoint || !fromLloyds || !interest) throw new Error("setup");
   if (!doc.dismissedMatches.length) doc = dismissSuggestion(doc, { outIds: [toJoint.id], inIds: [fromLloyds.id] }, T0);
-  doc = setTreatment(doc, [interest.id], "income", T0);
+  doc = setCategory(doc, [interest.id], { categoryId: categoryByKey(doc, "interest-dividends").id }, T0);
   doc = saveFxRate(doc, { from: "EUR", to: "GBP", rate: "0.8571", date: "2026-04-15", note: "" }, T0).doc;
   v4 = expectValid(doc);
 });
@@ -55,20 +57,21 @@ const reject = (raw: unknown, path: RegExp) => {
   expect(String((error as Error).message)).toMatch(path);
 };
 
-describe("version 4 workspace", () => {
-  it("has a match, a dismissed pair, an owner's treatment and a rate, and is accepted exactly as saved", () => {
+describe("Phase 4 records in the current workspace version", () => {
+  it("has a match, a dismissed pair, an owner's category and a rate, and is accepted exactly as saved", () => {
     expect(v4.links).toHaveLength(1);
     expect(v4.dismissedMatches.length).toBeGreaterThanOrEqual(1);
-    expect(v4.transactions.filter((t) => t.treatment !== null)).toHaveLength(1);
+    expect(v4.transactions.filter((t) => t.category?.source === "owner")).toHaveLength(1);
     expect(v4.fxRates).toHaveLength(1);
     expect(validateWorkspaceDocument(clone(v4))).toEqual(v4);
-    expect(migrateToCurrent(clone(v4))).toMatchObject({ fromVersion: 4, migrated: false });
+    expect(migrateToCurrent(clone(v4))).toMatchObject({ fromVersion: CURRENT_SCHEMA_VERSION, migrated: false });
   });
 
   const txn = (raw: Raw, description: string) => raw.transactions.find((t) => t.description === description) as Json;
 
   it.each<[string, (raw: Raw) => void, RegExp]>([
-    ["an unknown treatment", (raw) => void (txn(raw, "SYNTHETIC INTEREST").treatment = "gift"), /transactions\[\d+\]\.treatment/],
+    ["a category that doesn't exist", (raw) => void ((txn(raw, "SYNTHETIC INTEREST").category as Json).categoryId = "cat_00000000-0000-4000-8000-000000000000"), /category\.categoryId: refers to a category that does not exist/],
+    ["the old treatment field", (raw) => void (txn(raw, "SYNTHETIC INTEREST").treatment = "income"), /transactions\[\d+\]/],
     ["a match with an extra property", (raw) => void ((raw.links[0] as Json).note = "x"), /links\[0\]/],
     ["a match with an unknown reason", (raw) => void ((raw.links[0] as Json).evidence = ["gut-feeling"]), /links\[0\]\.evidence\[0\]/],
     ["a match listing a reason twice", (raw) => void ((raw.links[0] as Json).evidence = ["reference", "reference"]), /lists a reason twice/],

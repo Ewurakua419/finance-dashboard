@@ -207,7 +207,7 @@ test.describe("accessibility and layout basics (PRD §14.2)", () => {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Statements & accounts" })).toBeFocused();
     await page.keyboard.press("Tab");
-    await expect(page.getByRole("link", { name: "Transactions" })).toBeFocused();
+    await expect(page.getByRole("link", { name: "Income & spending" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Reconciliation" })).toBeFocused();
     await page.keyboard.press("Tab");

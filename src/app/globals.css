@@ -698,3 +698,49 @@ label.button:focus-within,
   display: block;
   font-size: 1.15rem;
 }
+
+/* ── Phase 5: categories, giving, needs attention ──────────────────────── */
+.badge-status-accepted,
+.badge-status-rule,
+.badge-status-matched { background: #e7f4ea; border-color: #2e7d32; color: #1b4d1f; }
+.badge-status-automatic,
+.badge-status-split { background: var(--bg); color: var(--text, inherit); }
+.badge-status-suggested,
+.badge-status-needs-purpose,
+.badge-status-pending-transfer,
+.badge-status-pending-card,
+.badge-status-cash { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
+
+.category-cell {
+  min-width: 12rem;
+}
+.category-name {
+  font-weight: 600;
+}
+.indent-1 {
+  padding-left: 1.5rem !important;
+}
+.split-parts {
+  display: grid;
+  gap: 0.5rem;
+}
+.split-part {
+  display: grid;
+  grid-template-columns: 8rem minmax(10rem, 1fr) minmax(8rem, 1fr) minmax(8rem, 1fr) auto;
+  gap: 0.5rem;
+  align-items: end;
+}
+@media (max-width: 48rem) {
+  .split-part {
+    grid-template-columns: 1fr;
+  }
+}
+.rule-preview {
+  padding: 0.75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+.attention-group + .attention-group {
+  margin-top: 1.25rem;
+}

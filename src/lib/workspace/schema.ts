@@ -11,6 +11,13 @@
  *    when the owner has said so (treatment), links between the two sides of a
  *    transfer or card repayment, suggestions the owner turned down, and
  *    exchange rates the owner entered for matching across currencies.
+ *  - Data version 5 (Phase 5, categorisation): the category list (built-in
+ *    categories with stable keys, renamable and hideable, plus the owner's
+ *    own), each transaction's category with where it came from (the owner, a
+ *    rule, or the built-in classifier) and its evidence, suggestions, splits
+ *    into parts, the owner's matching rules, beneficiaries of giving and
+ *    support, and optional monthly amounts per category. The owner's
+ *    "counts as" choice from version 4 becomes an owner category.
  * Each version is reached from the previous one by a numbered migration
  * (./migrate.ts), never by silently changing an existing version.
  */
@@ -19,7 +26,7 @@ import type { Id } from "../ids";
 import type { CurrencyCode } from "../money";
 
 export const WORKSPACE_SCHEMA = "household-finance/workspace";
-export const CURRENT_SCHEMA_VERSION = 4;
+export const CURRENT_SCHEMA_VERSION = 6;
 
 export const AUTO_LOCK_DEFAULT_MINUTES = 10;
 export const AUTO_LOCK_MIN_MINUTES = 1;
@@ -46,6 +53,15 @@ export const MAX_LINK_LEGS = 20;
 export const MAX_DISMISSED_MATCHES = 100_000;
 export const MAX_FX_RATES = 5_000;
 export const FX_NOTE_MAX_LENGTH = 200;
+export const MAX_CATEGORIES = 1_000;
+export const MAX_RULES = 10_000;
+export const MAX_BENEFICIARIES = 2_000;
+export const MAX_BUDGETS = 2_000;
+export const MAX_SPLIT_PARTS = 20;
+export const NOTE_MAX_LENGTH = 200;
+export const EVIDENCE_MAX_LENGTH = 300;
+/** A rule's payee is at most this many words (whole words only, never a pattern). */
+export const RULE_PAYEE_MAX_TOKENS = 8;
 
 /** ISO-8601 UTC instant, e.g. "2026-12-26T15:42:07.123Z". */
 export type IsoInstant = string;
@@ -352,12 +368,24 @@ export interface Transaction {
    */
   readonly duplicateOf: Id<"transaction"> | null;
   /**
-   * How the owner said this transaction counts (PRD §5, §5.1). Null = worked
-   * out automatically from the account type, matched links and the row itself
-   * (see src/lib/reconcile/treatment.ts). An owner's choice is never replaced
-   * by an automatic one, including when the other side of a transfer arrives.
+   * The transaction's category and where it came from (PRD §6): chosen by the
+   * owner, given by one of the owner's rules, or given automatically by the
+   * built-in classifier with its evidence. Null = no category yet. The
+   * category's group decides how the row counts (spending, income, savings,
+   * between your accounts…), so renaming a category never changes a total.
    */
-  readonly treatment: Treatment | null;
+  readonly category: CategoryAssignment | null;
+  /** A category the classifier or the owner's history suggests, not applied (§6.2 (e)). */
+  readonly suggestion: CategorySuggestion | null;
+  /** The owner's split into parts that add up exactly to `amount` (§8.1), or null. */
+  readonly splits: readonly SplitPart[] | null;
+  /**
+   * The owner's tag for the kind of spending (§8.5): routine, predictable
+   * irregular or exceptional. A second dimension that never changes the
+   * category or the amounts. Null = not tagged by the owner (the app may
+   * still infer one from regular payments or history).
+   */
+  readonly spendingType: SpendingType | null;
   readonly createdAt: IsoInstant;
 }
 
@@ -372,21 +400,27 @@ export type Treatment =
   | "spending"
   | "fees-interest"
   | "cash-advance"
+  | "cash-withdrawal"
   | "refund"
   | "income"
+  | "receipt"
   | "money-in"
   | "money-out"
   | "transfer"
   | "card-repayment"
   | "loan-repayment"
   | "savings-contribution"
-  | "savings-withdrawal";
+  | "savings-withdrawal"
+  | "investment-contribution"
+  | "investment-withdrawal";
 export const TREATMENTS: readonly Treatment[] = [
   "spending",
   "fees-interest",
   "cash-advance",
+  "cash-withdrawal",
   "refund",
   "income",
+  "receipt",
   "money-in",
   "money-out",
   "transfer",
@@ -394,6 +428,8 @@ export const TREATMENTS: readonly Treatment[] = [
   "loan-repayment",
   "savings-contribution",
   "savings-withdrawal",
+  "investment-contribution",
+  "investment-withdrawal",
 ];
 /** Treatments that move money between the household's own accounts: never spending or income. */
 export const INTERNAL_TREATMENTS: readonly Treatment[] = ["transfer", "card-repayment", "loan-repayment", "savings-contribution", "savings-withdrawal"];
@@ -559,9 +595,24 @@ export type AuditAction =
   | "match.confirmed"
   | "match.dismissed"
   | "treatment.changed"
+  | "category.changed"
+  | "category.saved"
+  | "category.removed"
+  | "transaction.split"
+  | "rule.saved"
+  | "rule.removed"
+  | "beneficiary.saved"
+  | "beneficiary.removed"
+  | "budget.saved"
+  | "budget.removed"
+  | "classification.rerun"
   | "fx-rate.saved"
   | "fx-rate.removed"
   | "report.exported"
+  | "recurring.saved"
+  | "recurring.removed"
+  | "spending-type.changed"
+  | "cashflow.settings"
   | "change.undone";
 
 export const AUDIT_ACTIONS: readonly AuditAction[] = [
@@ -591,11 +642,261 @@ export const AUDIT_ACTIONS: readonly AuditAction[] = [
   "match.confirmed",
   "match.dismissed",
   "treatment.changed",
+  "category.changed",
+  "category.saved",
+  "category.removed",
+  "transaction.split",
+  "rule.saved",
+  "rule.removed",
+  "beneficiary.saved",
+  "beneficiary.removed",
+  "budget.saved",
+  "budget.removed",
+  "classification.rerun",
   "fx-rate.saved",
   "fx-rate.removed",
   "report.exported",
+  "recurring.saved",
+  "recurring.removed",
+  "spending-type.changed",
+  "cashflow.settings",
   "change.undone",
 ];
+
+// ── Categories, rules, giving and monthly amounts (PRD §6, Phase 5) ─────────
+
+/**
+ * What a category means for the totals. The group, not the name, decides how
+ * a row counts, so a renamed or custom category keeps the calculation logic
+ * (§6.1 "custom categories and renamed labels preserve calculation logic").
+ */
+export type CategoryGroup =
+  | "income"
+  | "receipts"
+  | "refunds"
+  | "living"
+  | "giving"
+  | "tax"
+  | "debt-costs"
+  | "debt-principal"
+  | "savings"
+  | "investments"
+  | "cash"
+  | "internal"
+  | "unclassified";
+export const CATEGORY_GROUPS: readonly CategoryGroup[] = [
+  "income",
+  "receipts",
+  "refunds",
+  "living",
+  "giving",
+  "tax",
+  "debt-costs",
+  "debt-principal",
+  "savings",
+  "investments",
+  "cash",
+  "internal",
+  "unclassified",
+];
+
+/** The owner decides which costs are essential (§6.1); built-in categories start undecided unless obvious. */
+export type EssentialFlag = "essential" | "flexible" | "undecided";
+export const ESSENTIAL_FLAGS: readonly EssentialFlag[] = ["essential", "flexible", "undecided"];
+
+export interface Category {
+  readonly id: Id<"category">;
+  /** Stable key of a built-in category (the classifier refers to it); null for the owner's own. */
+  readonly key: string | null;
+  readonly name: string;
+  readonly group: CategoryGroup;
+  /** One level of subcategories: a parent in the same group, or null. */
+  readonly parentId: Id<"category"> | null;
+  readonly essential: EssentialFlag;
+  /** Hidden from menus; rows already in it keep it. */
+  readonly hidden: boolean;
+  readonly createdAt: IsoInstant;
+}
+
+export type AssignmentSource = "owner" | "rule" | "automatic";
+export const ASSIGNMENT_SOURCES: readonly AssignmentSource[] = ["owner", "rule", "automatic"];
+
+export interface CategoryAssignment {
+  readonly categoryId: Id<"category">;
+  readonly source: AssignmentSource;
+  /** The rule that gave it (source "rule"); null when that rule was later removed. */
+  readonly ruleId: Id<"rule"> | null;
+  readonly beneficiaryId: Id<"beneficiary"> | null;
+  /** The owner's purpose note, e.g. "school fees for J". */
+  readonly note: string;
+  /** Plain-English reason, e.g. 'Matched "SOUTH EAST WATER" and a direct debit'. */
+  readonly evidence: string;
+  /** Built-in classifier version for automatic categories (re-run is explicit), else null. */
+  readonly classifierVersion: number | null;
+  readonly at: IsoInstant;
+}
+
+export interface CategorySuggestion {
+  readonly categoryId: Id<"category">;
+  readonly evidence: string;
+  readonly classifierVersion: number;
+}
+
+export interface SplitPart {
+  readonly id: Id<"transactionPart">;
+  /** Same sign as the transaction; the parts add up exactly to its amount. */
+  readonly amount: number;
+  readonly categoryId: Id<"category"> | null;
+  readonly beneficiaryId: Id<"beneficiary"> | null;
+  readonly note: string;
+}
+
+export type RuleDirection = "in" | "out" | "any";
+export const RULE_DIRECTIONS: readonly RuleDirection[] = ["in", "out", "any"];
+
+/**
+ * What a rule matches (§6.3, §6.5): whole words of the payee as the app
+ * normalises it, never a free pattern, optionally narrowed by direction,
+ * account, type code and a reference word.
+ */
+export interface RuleMatch {
+  readonly payee: string;
+  readonly direction: RuleDirection;
+  readonly accountId: Id<"account"> | null;
+  readonly typeCode: string | null;
+  readonly reference: string | null;
+}
+
+export interface Rule {
+  readonly id: Id<"rule">;
+  readonly match: RuleMatch;
+  readonly categoryId: Id<"category">;
+  readonly beneficiaryId: Id<"beneficiary"> | null;
+  /** Used for statements uploaded from now on. */
+  readonly future: boolean;
+  readonly enabled: boolean;
+  /** The transaction the owner was categorising when they made the rule (provenance). */
+  readonly createdFrom: Id<"transaction"> | null;
+  /** Goes up by one at each edit. */
+  readonly version: number;
+  readonly createdAt: IsoInstant;
+  readonly updatedAt: IsoInstant;
+}
+
+export type BeneficiaryKind = "charity" | "church" | "family" | "friend" | "organisation" | "other";
+export const BENEFICIARY_KINDS: readonly BeneficiaryKind[] = ["charity", "church", "family", "friend", "organisation", "other"];
+export type Recurrence = "recurring" | "one-off" | "undecided";
+export const RECURRENCES: readonly Recurrence[] = ["recurring", "one-off", "undecided"];
+export type Commitment = "committed" | "discretionary" | "undecided";
+export const COMMITMENTS: readonly Commitment[] = ["committed", "discretionary", "undecided"];
+
+/** Someone the household gives to or supports (§6.7). A nickname only; never an account number. */
+export interface Beneficiary {
+  readonly id: Id<"beneficiary">;
+  readonly nickname: string;
+  readonly kind: BeneficiaryKind;
+  /** ISO 3166-1 alpha-2, e.g. "GB", "GH"; null if not said. */
+  readonly country: string | null;
+  readonly recurrence: Recurrence;
+  readonly commitment: Commitment;
+  readonly note: string;
+  readonly createdAt: IsoInstant;
+}
+
+/** An optional monthly amount for a category (owner's choice; descriptive, never a judgement). */
+export interface Budget {
+  readonly id: Id<"budget">;
+  readonly categoryId: Id<"category">;
+  readonly currency: CurrencyCode;
+  /** Positive minor units per calendar month. */
+  readonly monthlyAmount: number;
+  /** First month it applies to, "YYYY-MM". */
+  readonly fromMonth: string;
+  readonly note: string;
+  readonly createdAt: IsoInstant;
+}
+
+// ── Cash flow, regular payments and resilience (PRD §8, Phase 6) ─────────────
+
+/** The second, analytical dimension of spending (§8.5). */
+export type SpendingType = "routine" | "irregular" | "exceptional";
+export const SPENDING_TYPES: readonly SpendingType[] = ["routine", "irregular", "exceptional"];
+
+export type Frequency = "weekly" | "fortnightly" | "four-weekly" | "monthly" | "quarterly" | "yearly";
+export const FREQUENCIES: readonly Frequency[] = ["weekly", "fortnightly", "four-weekly", "monthly", "quarterly", "yearly"];
+
+export type RecurringState = "confirmed" | "stopped" | "one-off";
+export const RECURRING_STATES: readonly RecurringState[] = ["confirmed", "stopped", "one-off"];
+
+export type FlowDirection = "in" | "out";
+export const FLOW_DIRECTIONS: readonly FlowDirection[] = ["in", "out"];
+
+/**
+ * The owner's decision about a regular payment or receipt (§8.4). The app
+ * detects likely series from the ledger; nothing is stored until the owner
+ * confirms one, stops monitoring it or marks it one-off. A series is
+ * identified by normalised payee words, direction and currency, optionally
+ * narrowed to one account and an amount range (to tell apart two
+ * subscriptions from one payee), and can absorb other payee wordings
+ * (merge). It never creates ledger rows or changes amounts.
+ */
+export interface RecurringSeries {
+  readonly id: Id<"recurring">;
+  readonly payeeKey: string;
+  /** Other payee wordings the owner merged into this series. */
+  readonly mergedKeys: readonly string[];
+  readonly direction: FlowDirection;
+  readonly currency: CurrencyCode;
+  readonly accountId: Id<"account"> | null;
+  /** Positive minor units; both null = any amount. */
+  readonly amountMin: number | null;
+  readonly amountMax: number | null;
+  readonly state: RecurringState;
+  /** The owner's name for it, e.g. "Gym". */
+  readonly name: string;
+  /** The owner's frequency, or null to use the detected one. */
+  readonly frequency: Frequency | null;
+  /** A required cash commitment, counted in essential spending cover (§8.6) unless its category is already essential. */
+  readonly essential: boolean;
+  readonly createdAt: IsoInstant;
+  readonly updatedAt: IsoInstant;
+}
+
+/** "Tag every payment to this payee as …" (§8.5 "bulk apply to a pattern"). */
+export interface SpendingTypeRule {
+  readonly id: Id<"tagRule">;
+  readonly payeeKey: string;
+  readonly direction: FlowDirection;
+  readonly type: SpendingType;
+  readonly createdAt: IsoInstant;
+}
+
+/** Cash set aside that isn't available for essential cover (§8.6 "deduct genuine linked reserves"). */
+export interface CoverReserve {
+  readonly id: Id<"reserve">;
+  /** The account holding it, or null for "across my accounts". */
+  readonly accountId: Id<"account"> | null;
+  readonly currency: CurrencyCode;
+  /** Positive minor units. */
+  readonly amount: number;
+  readonly note: string;
+}
+
+export interface CashflowSettings {
+  /** A regular payment's amount counts as changed when it moves by more than this (whole percent, 1–100). */
+  readonly changeThresholdPercent: number;
+  /** Accounts the owner says can't be used now (notice, restricted, someone else's money). */
+  readonly coverExcludedAccountIds: readonly Id<"account">[];
+  readonly coverReserves: readonly CoverReserve[];
+  /** The owner's own monthly essential amount, used instead of the history when set. */
+  readonly essentialMonthly: { readonly currency: CurrencyCode; readonly amount: number } | null;
+}
+
+export const DEFAULT_CASHFLOW_SETTINGS: CashflowSettings = { changeThresholdPercent: 10, coverExcludedAccountIds: [], coverReserves: [], essentialMonthly: null };
+export const MAX_RECURRING = 2_000;
+export const MAX_TAG_RULES = 2_000;
+export const MAX_COVER_RESERVES = 200;
+export const MAX_MERGED_KEYS = 20;
 
 /** Audit entries never contain passphrases, file paths or financial values. */
 export interface AuditEntry {
@@ -627,5 +928,12 @@ export interface WorkspaceDocument {
   readonly links: readonly Link[];
   readonly dismissedMatches: readonly DismissedMatch[];
   readonly fxRates: readonly FxRate[];
+  readonly categories: readonly Category[];
+  readonly rules: readonly Rule[];
+  readonly beneficiaries: readonly Beneficiary[];
+  readonly budgets: readonly Budget[];
+  readonly recurring: readonly RecurringSeries[];
+  readonly spendingTypeRules: readonly SpendingTypeRule[];
+  readonly cashflow: CashflowSettings;
   readonly audit: readonly AuditEntry[];
 }

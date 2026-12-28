@@ -1,24 +1,26 @@
 /**
- * How each transaction counts in household totals (PRD §5, §5.1, §8).
- *
- * The order of precedence is:
- *  1. the owner's choice (never replaced automatically);
+ * How each transaction counts in household totals and which category it is
+ * in (PRD §5, §5.1, §6, §8). The order of precedence is:
+ *  1. the owner's split into parts, each with its own category;
  *  2. a matched link: both sides are internal (transfer, card repayment,
  *     loan payment, savings in or out), never spending or income;
- *  3. an "unresolved" internal movement: the row looks like one side of a
+ *  3. the category the owner chose (never replaced automatically);
+ *  4. a category one of the owner's rules gave;
+ *  5. an "unresolved" internal movement: the row looks like one side of a
  *     card repayment or transfer between household accounts, but its other
  *     side isn't in the imported statements. It is shown separately, never
  *     as spending or income, and never silently as a transfer;
- *  4. automatic rules by account type and the row's own words:
- *       card debits are purchases (or fees and interest, or cash), card
- *       credits are refunds; bank rows are "money in / money out, not
- *       classified yet" until spending categories exist (a later phase),
- *       except interest and bank fees.
+ *  6. a category the built-in classifier was sure of;
+ *  7. otherwise no category yet: the row counts by its account type and
+ *     words (card debits are purchases, card credits refunds, bank rows money
+ *     in / out) and needs its purpose, with any suggestion shown beside it.
  */
+import { treatmentFor } from "../categories/taxonomy";
 import type { Id } from "../ids";
 import {
   INTERNAL_TREATMENTS,
   type Account,
+  type Category,
   type Link,
   type Transaction,
   type Treatment,
@@ -39,6 +41,10 @@ export const TREATMENT_LABELS: Record<Treatment, string> = {
   "loan-repayment": "Loan or mortgage payment",
   "savings-contribution": "Paid into savings or investments",
   "savings-withdrawal": "Taken out of savings or investments",
+  "cash-withdrawal": "Cash withdrawn",
+  receipt: "Money received that isn't income",
+  "investment-contribution": "Paid into investments or pensions",
+  "investment-withdrawal": "Taken out of investments or pensions",
 };
 
 /** Short labels for tables. */
@@ -55,23 +61,70 @@ export const TREATMENT_SHORT: Record<Treatment, string> = {
   "loan-repayment": "Loan payment",
   "savings-contribution": "Into savings",
   "savings-withdrawal": "Out of savings",
+  "cash-withdrawal": "Cash",
+  receipt: "Received (not income)",
+  "investment-contribution": "Into investments",
+  "investment-withdrawal": "Out of investments",
 };
 
 export const isInternal = (t: Treatment): boolean => INTERNAL_TREATMENTS.includes(t);
 
-export type TreatmentBasis = "owner" | "matched" | "unresolved" | "automatic";
+export type TreatmentBasis = "owner" | "rule" | "split" | "matched" | "unresolved" | "automatic";
 
 export const BASIS_LABELS: Record<TreatmentBasis, string> = {
   owner: "set by you",
+  rule: "by your rule",
+  split: "split by you",
   matched: "matched with the other side",
   unresolved: "other side not found yet",
   automatic: "automatic",
 };
 
+/** Where a row stands (PRD §6.4 "visible category status"). */
+export type CategoryStatus =
+  | "accepted"
+  | "rule"
+  | "automatic"
+  | "suggested"
+  | "needs-purpose"
+  | "matched"
+  | "pending-transfer"
+  | "pending-card"
+  | "cash"
+  | "split";
+export const CATEGORY_STATUSES: readonly CategoryStatus[] = ["accepted", "rule", "automatic", "suggested", "needs-purpose", "matched", "pending-transfer", "pending-card", "cash", "split"];
+
+export const STATUS_LABELS: Record<CategoryStatus, string> = {
+  accepted: "Chosen by you",
+  rule: "By your rule",
+  automatic: "Automatic",
+  suggested: "Suggestion to check",
+  "needs-purpose": "Needs a purpose",
+  matched: "Matched transfer",
+  "pending-transfer": "Transfer: other side not found",
+  "pending-card": "Card repayment: other side not found",
+  cash: "Cash: what was it for?",
+  split: "Split",
+};
+
+export interface ClassifiedPart {
+  readonly amount: number;
+  readonly categoryId: Id<"category"> | null;
+  readonly beneficiaryId: Id<"beneficiary"> | null;
+  readonly treatment: Treatment;
+}
+
 export interface Classification {
+  /** How the row counts. For a split, the treatment of its largest part; totals use `parts`. */
   readonly treatment: Treatment;
   readonly basis: TreatmentBasis;
+  readonly status: CategoryStatus;
   readonly linkId: Id<"link"> | null;
+  /** The category the row counts in; null when it has none yet (or is split). */
+  readonly categoryId: Id<"category"> | null;
+  readonly beneficiaryId: Id<"beneficiary"> | null;
+  /** The parts of a split row, else null. */
+  readonly parts: readonly ClassifiedPart[] | null;
 }
 
 /** Which link each transaction is in. */
@@ -163,6 +216,9 @@ function namesNickname(description: string, target: Account): boolean {
 
 export interface ClassifyContext {
   readonly accounts: ReadonlyMap<string, Account>;
+  readonly categories: ReadonlyMap<string, Category>;
+  /** Built-in categories by key. */
+  readonly keys: ReadonlyMap<string, Category>;
   readonly household: readonly Account[];
   readonly links: LinkIndex;
   readonly byId: ReadonlyMap<string, Transaction>;
@@ -172,6 +228,8 @@ export interface ClassifyContext {
 export function classifyContext(doc: WorkspaceDocument): ClassifyContext {
   return {
     accounts: new Map(doc.accounts.map((a) => [a.id as string, a])),
+    categories: new Map(doc.categories.map((c) => [c.id as string, c])),
+    keys: new Map(doc.categories.filter((c) => c.key !== null).map((c) => [c.key as string, c])),
     household: doc.accounts.filter((a) => a.inHousehold),
     links: linkIndex(doc),
     byId: new Map(doc.transactions.map((t) => [t.id as string, t])),
@@ -179,14 +237,53 @@ export function classifyContext(doc: WorkspaceDocument): ClassifyContext {
   };
 }
 
+/** The built-in category that names an internal treatment (for a matched row the owner hasn't categorised). */
+const INTERNAL_KEY: Partial<Record<Treatment, string>> = {
+  transfer: "internal-transfer",
+  "card-repayment": "card-repayment",
+  "loan-repayment": "loan-repayment",
+  "savings-contribution": "savings",
+  "savings-withdrawal": "savings",
+};
+
 export function classify(context: ClassifyContext, t: Transaction): Classification {
   const link = context.links.get(t.id) ?? null;
-  if (t.treatment !== null) return { treatment: t.treatment, basis: "owner", linkId: link?.id ?? null };
-  if (link) return { treatment: linkTreatment(context.accounts, context.doc, link, context.byId), basis: "matched", linkId: link.id };
   const account = t.accountId ? (context.accounts.get(t.accountId) ?? null) : null;
+  const isCard = account?.type === "credit-card";
+  const base = { linkId: link?.id ?? null, beneficiaryId: null, parts: null };
+  if (t.splits !== null) {
+    const parts: ClassifiedPart[] = t.splits.map((p) => {
+      const c = p.categoryId ? context.categories.get(p.categoryId) : undefined;
+      return { amount: p.amount, categoryId: c?.id ?? null, beneficiaryId: p.beneficiaryId, treatment: c ? treatmentFor(c.group, c.key, p.amount, isCard) : p.amount > 0 ? "money-in" : "money-out" };
+    });
+    const largest = parts.reduce((a, b) => (Math.abs(b.amount) > Math.abs(a.amount) ? b : a));
+    return { ...base, treatment: largest.treatment, basis: "split", status: "split", categoryId: null, parts };
+  }
+  if (link) {
+    const treatment = linkTreatment(context.accounts, context.doc, link, context.byId);
+    const own = t.category && t.category.source !== "automatic" ? context.categories.get(t.category.categoryId) : undefined;
+    const categoryId = own?.id ?? context.keys.get(INTERNAL_KEY[treatment] ?? "internal-transfer")?.id ?? null;
+    return { ...base, treatment, basis: "matched", status: "matched", categoryId, beneficiaryId: own ? (t.category?.beneficiaryId ?? null) : null };
+  }
+  const assigned = t.category ? context.categories.get(t.category.categoryId) : undefined;
+  if (t.category && assigned && t.category.source !== "automatic") {
+    const treatment = treatmentFor(assigned.group, assigned.key, t.amount, isCard);
+    const owner = t.category.source === "owner";
+    const status: CategoryStatus = assigned.group === "unclassified" ? "needs-purpose" : !owner && assigned.group === "cash" ? "cash" : owner ? "accepted" : "rule";
+    return { ...base, treatment, basis: owner ? "owner" : "rule", status, categoryId: assigned.id, beneficiaryId: t.category.beneficiaryId };
+  }
   const probable = account?.inHousehold ? probableInternal(t, account, context.household) : null;
-  if (probable) return { treatment: probable, basis: "unresolved", linkId: null };
-  return { treatment: automaticTreatment(t, account), basis: "automatic", linkId: null };
+  if (probable) {
+    return { ...base, treatment: probable, basis: "unresolved", status: probable === "card-repayment" ? "pending-card" : "pending-transfer", categoryId: null };
+  }
+  if (t.category && assigned) {
+    const treatment = treatmentFor(assigned.group, assigned.key, t.amount, isCard);
+    const status: CategoryStatus = assigned.group === "cash" ? "cash" : assigned.group === "unclassified" ? "needs-purpose" : "automatic";
+    return { ...base, treatment, basis: "automatic", status, categoryId: assigned.id, beneficiaryId: t.category.beneficiaryId };
+  }
+  const treatment = automaticTreatment(t, account);
+  const status: CategoryStatus = treatment === "cash-advance" ? "cash" : t.suggestion ? "suggested" : "needs-purpose";
+  return { ...base, treatment, basis: "automatic", status, categoryId: null };
 }
 
 /** Classification of every transaction, by ID. */

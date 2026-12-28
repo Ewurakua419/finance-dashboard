@@ -22,7 +22,8 @@ export const REPAYMENT_DAYS_AFTER = 5;
 /** A card's own record of the payment can arrive this many days after the scheduled date. */
 export const REPAYMENT_CARD_DAYS_AFTER = 10;
 
-const CARD_WORDS_OUT = /\b(credit\s*card|card\s*(?:re)?payment|cc\s*(?:payment|pymt|pmt)|card\s*account|barclaycard|amex|american\s+express|mbna)\b/i;
+// "CARD PAYMENT TO TESCO" / "CARD PAYMENT AT …" is a debit-card purchase, not a payment to a card.
+const CARD_WORDS_OUT = /\b(credit\s*card|card\s*(?:re)?payment(?!\s+(?:to|at)\b)|cc\s*(?:payment|pymt|pmt)|card\s*account|barclaycard|amex|american\s+express|mbna)\b/i;
 const CARD_PAYMENT_IN = /\b(payment|payments|thank\s*you|direct\s*debit|received|repayment|dd)\b/i;
 const TRANSFER_WORDS = /\b(transfer|transfers|tfr|trf|xfer|to\s+a\/?c|from\s+a\/?c|own\s+account|between\s+accounts|internal)\b/i;
 const INTEREST_FEE = /\b(interest|fee|fees|charge|charges|late\s+payment|over\s*limit|overlimit)\b/i;

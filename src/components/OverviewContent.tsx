@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 import { checkStatement, statementStatus, accountLabel, monthsWithTransactions } from "@/lib/ledger";
-import { endOfMonth, formatMonthLabel, localToday, type DateRange, type LocalDate } from "@/lib/dates";
+import { endOfMonth, formatMonthLabel, localToday, monthKey, type DateRange, type LocalDate } from "@/lib/dates";
 import {
   accountCashFlow,
   householdTotals,
@@ -14,6 +14,7 @@ import {
   upcomingCommitments,
   type DateBasisChoice,
 } from "@/lib/reconcile";
+import { ATTENTION_TEXT, budgetsVsActual, givingReport, needsAttention as rowsNeedingAttention, spendingByCategory } from "@/lib/categories";
 import type { WorkspaceDocument } from "@/lib/workspace/schema";
 import { useSession, useSessionController } from "@/components/session/SessionProvider";
 import { formatDate, formatMinor, plural } from "@/components/common/format";
@@ -98,7 +99,7 @@ function RecordsCard({ doc }: { doc: WorkspaceDocument }) {
         </p>
       )}
       <p>
-        <Link href="/accounts/">Statements &amp; accounts</Link> · <Link href="/transactions/">Transactions</Link>
+        <Link href="/accounts/">Statements &amp; accounts</Link> · <Link href="/transactions/">Income &amp; spending</Link>
       </p>
     </section>
   );
@@ -164,8 +165,16 @@ function MoneyCard({ doc }: { doc: WorkspaceDocument }) {
               <Tile testId="total-refunds" label="Refunds" value={formatMinor(t.refunds, t.currency)} />
               <Tile testId="total-fees" label="Fees and interest" value={formatMinor(t.feesInterest, t.currency)} />
               {t.cashAdvance > 0 && <Tile testId="total-cash" label="Card cash withdrawals" value={formatMinor(t.cashAdvance, t.currency)} />}
+              {t.cashWithdrawal > 0 && <Tile testId="total-cash-withdrawal" label="Cash taken out" value={formatMinor(t.cashWithdrawal, t.currency)} note="Kept apart until you say what it was for" />}
               <Tile testId="total-income" label="Income" value={formatMinor(t.income, t.currency)} />
-              <Tile testId="total-unclassified" label="Other money in / out" value={`${formatMinor(t.unclassifiedIn, t.currency)} / ${formatMinor(t.unclassifiedOut, t.currency)}`} note="Categories come in a later step" />
+              {t.receipts > 0 && <Tile testId="total-receipts" label="Other money received" value={formatMinor(t.receipts, t.currency)} note="Reimbursements, gifts, sales and loans received: not income" />}
+              {t.giving !== 0 && <Tile testId="total-giving" label="Giving and support" value={formatMinor(t.giving, t.currency)} note="Already inside spending" />}
+              {(t.investmentsIn > 0 || t.investmentsOut > 0) && (
+                <Tile testId="total-investments" label="Investments and pensions" value={`${formatMinor(t.investmentsIn, t.currency)} in / ${formatMinor(t.investmentsOut, t.currency)} out`} note="Not spending" />
+              )}
+              {(t.unclassifiedIn > 0 || t.unclassifiedOut > 0) && (
+                <Tile testId="total-unclassified" label="Purpose not chosen yet" value={`${formatMinor(t.unclassifiedIn, t.currency)} in / ${formatMinor(t.unclassifiedOut, t.currency)} out`} note="Not counted as income or spending" />
+              )}
               <Tile
                 testId="total-moved"
                 label="Moved between your accounts"
@@ -184,6 +193,7 @@ function MoneyCard({ doc }: { doc: WorkspaceDocument }) {
           </div>
         );
       })}
+      <CategoriesSummary doc={doc} range={range} month={range ? period : monthKey(localToday())} />
       {(attention > 0 || unresolvedLinks > 0) && (
         <p className="callout" data-testid="money-attention">
           {attention > 0 && (
@@ -266,6 +276,60 @@ function MoneyCard({ doc }: { doc: WorkspaceDocument }) {
         </>
       )}
     </section>
+  );
+}
+
+/** Where the money went (PRD §6.4, §6.6, §6.8): top categories, giving, what needs a decision, and monthly amounts. */
+function CategoriesSummary({ doc, range, month }: { doc: WorkspaceDocument; range: DateRange | null; month: string }) {
+  const spending = useMemo(() => spendingByCategory(doc, range), [doc, range]);
+  const giving = useMemo(() => givingReport(doc, range).filter((g) => g.net !== 0), [doc, range]);
+  const attention = useMemo(() => rowsNeedingAttention(doc, range), [doc, range]);
+  const budgets = useMemo(() => budgetsVsActual(doc, month), [doc, month]);
+  const waiting = attention.reduce((n, g) => n + g.ids.length, 0);
+  if (spending.length === 0 && giving.length === 0 && waiting === 0 && budgets.length === 0) return null;
+  return (
+    <div data-testid="overview-categories">
+      {spending.map((b) => {
+        const top = b.lines.filter((l) => l.depth === 0 && l.net > 0).sort((x, y) => y.net - x.net).slice(0, 5);
+        if (top.length === 0) return null;
+        return (
+          <div key={b.currency}>
+            <h3>Where the money went{spending.length > 1 ? ` (${b.currency})` : ""}</h3>
+            <ol className="comments-list" data-testid="overview-top-categories">
+              {top.map((l) => (
+                <li key={l.categoryId ?? "none"}>
+                  {l.name}: {formatMinor(l.net, b.currency)}
+                </li>
+              ))}
+            </ol>
+          </div>
+        );
+      })}
+      {giving.map((g) => (
+        <p key={g.currency} data-testid="overview-giving">
+          Giving and support: {formatMinor(g.net, g.currency)}
+          {g.shareOfIncome && `, ${g.shareOfIncome} of income`}. <Link href="/transactions/#giving">Details</Link>
+        </p>
+      ))}
+      {budgets.length > 0 && (
+        <>
+          <h3>Monthly amounts, {formatMonthLabel(`${month}-01` as LocalDate)}</h3>
+          <ul className="comments-list" data-testid="overview-budgets">
+            {budgets.map((b) => (
+              <li key={b.budgetId}>
+                {b.name}: {formatMinor(b.actual, b.currency)} spent. {b.text}.
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {waiting > 0 && (
+        <p className="callout" data-testid="overview-needs-attention">
+          {plural(waiting, "transaction")} need a decision: {attention.map((g) => `${ATTENTION_TEXT[g.reason].title.toLowerCase()} (${g.ids.length})`).join("; ")}.{" "}
+          <Link href="/transactions/#attention">Review them</Link>.
+        </p>
+      )}
+    </div>
   );
 }
 

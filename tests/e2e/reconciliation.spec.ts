@@ -85,7 +85,7 @@ test("I-4: the owner is told about the automatic match, keeps it, and spending i
   expect(await page.content()).not.toContain("99994321");
 });
 
-test("the owner can undo an automatic match and link the two rows again from Transactions", async ({ page }) => {
+test("the owner can undo an automatic match and link the two rows again from Income & spending", async ({ page }) => {
   await start(page);
   await upload(page, CARD, LLOYDS);
   await page.getByTestId("review-auto-matches").click();
@@ -98,7 +98,7 @@ test("the owner can undo an automatic match and link the two rows again from Tra
   // Both sides are now held as "other side not found", never spending or income.
   await expect(page.getByTestId("unresolved")).toHaveCount(2);
 
-  await nav(page, "Transactions");
+  await nav(page, "Income & spending");
   await page.getByTestId("filter-counts-as").selectOption("unresolved");
   const rows = page.getByTestId("transaction-row");
   await expect(rows).toHaveCount(2);

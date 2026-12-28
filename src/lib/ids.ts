@@ -33,6 +33,12 @@ export const ID_KINDS = {
   pdfLayout: "play",
   link: "lnk",
   fxRate: "fx",
+  category: "cat",
+  beneficiary: "ben",
+  budget: "bud",
+  recurring: "rec",
+  tagRule: "tag",
+  reserve: "rsv",
   audit: "aud",
 } as const;
 

@@ -14,6 +14,7 @@ import { type CurrencyCode } from "../money";
 import { appendAudit } from "../workspace";
 import { DESCRIPTION_MAX_LENGTH, type Statement, type Transaction, type WorkspaceDocument } from "../workspace/schema";
 import { rememberIdentities } from "./accounts";
+import { categoriseNew } from "../classify/auto";
 import { refreshMatches } from "../reconcile/match";
 import { recomputeDuplicates } from "./duplicates";
 import { ChangeError } from "./errors";
@@ -152,11 +153,15 @@ export function addManualTransaction(
     typeCode: null,
     reference: null,
     duplicateOf: null,
-    treatment: null,
+    category: null,
+    suggestion: null,
+    splits: null,
+    spendingType: null,
     createdAt: now.toISOString(),
   };
   const added = appendAudit({ ...doc, transactions: [...doc.transactions, transaction] }, "transaction.added", "Manual transaction added.", now);
-  return { doc: refreshMatches(added, now).doc, transaction };
+  const categorised = categoriseNew(added, new Set([transaction.id]), now).doc;
+  return { doc: refreshMatches(categorised, now).doc, transaction: categorised.transactions.find((t) => t.id === transaction.id) as Transaction };
 }
 
 export function deleteManualTransactions(doc: WorkspaceDocument, ids: readonly Id<"transaction">[], now: Date = new Date()): WorkspaceDocument {

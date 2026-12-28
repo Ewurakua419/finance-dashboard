@@ -2,6 +2,7 @@
  * Creating, updating and (de)serialising workspace documents.
  * All functions are pure: they return a new document and never mutate input.
  */
+import { builtInCategories } from "../categories/taxonomy";
 import { type Bytes, utf8Decode, utf8Encode } from "../bytes";
 import { newId } from "../ids";
 import { REPORTING_CURRENCY } from "../money";
@@ -12,6 +13,7 @@ import {
   AUTO_LOCK_MAX_MINUTES,
   AUTO_LOCK_MIN_MINUTES,
   CURRENT_SCHEMA_VERSION,
+  DEFAULT_CASHFLOW_SETTINGS,
   NICKNAME_MAX_LENGTH,
   WORKSPACE_SCHEMA,
   type AuditAction,
@@ -64,6 +66,13 @@ export function createWorkspaceDocument(nickname: string = DEFAULT_HOUSEHOLD_NIC
     links: [],
     dismissedMatches: [],
     fxRates: [],
+    categories: builtInCategories(at),
+    rules: [],
+    beneficiaries: [],
+    budgets: [],
+    recurring: [],
+    spendingTypeRules: [],
+    cashflow: DEFAULT_CASHFLOW_SETTINGS,
     audit: [],
   };
   return appendAudit(doc, "workspace.created", "New empty workspace created.", now);

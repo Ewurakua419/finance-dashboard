@@ -4,7 +4,7 @@
  * the kind of a link from the accounts on each side. SYNTHETIC data only.
  */
 import { describe, expect, it } from "vitest";
-import { counted, expectValid, freshDoc, importFiles, later } from "../../../tests/support/ledger";
+import { catId, counted, expectValid, freshDoc, importFiles, later } from "../../../tests/support/ledger";
 import { hsbcCard, lloyds, savings, templateStatement, type StatementSpec } from "../../../tests/synthetic/household";
 import type { Account, Transaction, WorkspaceDocument } from "../workspace/schema";
 import { automaticTreatment, classify, classifyContext, householdTotals, isInternal, linkTransactions, linkTreatment, probableInternal, TREATMENT_LABELS, TREATMENT_SHORT } from "./index";
@@ -133,7 +133,8 @@ describe("linkTreatment and classify", () => {
     const text = templateStatement({ provider: "", nickname: "", type: "current", number: "", rows: [{ date: "2026-04-02", description: "SYNTHETIC RENT", out: "900.00" }] });
     const doc = (await importFiles(freshDoc(), [{ name: "loose.csv", text }])).doc;
     const t = counted(doc)[0] as Transaction;
-    expect(classify(classifyContext(doc), t)).toEqual({ treatment: "money-out", basis: "automatic", linkId: null });
+    expect(classify(classifyContext(doc), t)).toEqual({ treatment: "money-out", basis: "automatic", status: "suggested", linkId: null, categoryId: null, beneficiaryId: null, parts: null });
+    expect(t.suggestion?.categoryId).toBe(catId(doc, "rent"));
   });
 
   it("has a label for every treatment", () => {

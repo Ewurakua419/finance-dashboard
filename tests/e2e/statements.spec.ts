@@ -67,7 +67,7 @@ test("T03: an overlapping bank CSV is not counted twice; Lloyds-style starter la
   await upload(page, csv("template.csv", templateCsv(s)), csv("bank.csv", lloydsStyleCsv(s)));
   await expect(results(page)).toContainText("bank.csv: 0 new transactions, 12 already in your records (not counted twice)");
   await expect(page.getByTestId("account-row")).toHaveCount(1);
-  await page.getByRole("link", { name: "Transactions" }).first().click();
+  await page.getByRole("link", { name: "Income & spending" }).first().click();
   await expect(page.getByTestId("transaction-row")).toHaveCount(12);
   await page.getByTestId("show-hidden").check();
   await expect(page.getByTestId("transaction-row")).toHaveCount(24);
@@ -140,7 +140,7 @@ test("review mode, people and joint owners, manual entry with duplicate warning,
   await page.getByTestId("save-account").click();
   await expect(page.getByTestId("account-row")).toContainText("Joint: SYNTHETIC Sam and SYNTHETIC Alex");
 
-  await page.getByRole("link", { name: "Transactions" }).first().click();
+  await page.getByRole("link", { name: "Income & spending" }).first().click();
   const first = page.getByTestId("transaction-row").first();
   const dateText = (await first.locator("td").nth(1).innerText()).split("\n")[0] ?? "";
   const [d, m, y] = dateText.split("/");

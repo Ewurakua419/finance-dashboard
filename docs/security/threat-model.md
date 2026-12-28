@@ -170,6 +170,18 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | A new third-party library for spreadsheets or PDFs (supply chain) | None added: the zip, XLSX and PDF writers are written in the app; the offline check allows only the Office Open XML namespace identifiers they need (D37, D8) | ✅ |
 | A corrected file replaces the wrong account's statement | `replaceStatement` refuses a file whose account number belongs to another account or isn't this account's; it imports before deleting, so a failure changes nothing; one undo restores all (D38) | ✅ tested (`replace.test.ts`) |
 
+### Phase 5 additions: categories, rules, splits and giving
+| Threat here | Control | Status |
+|---|---|---|
+| A wrong automatic category distorts spending or giving | Automatic only when certain (single dictionary match or the owner's consistent history); otherwise a suggestion that counts as nothing until accepted; transfer services, mobile money and banks never imply a purpose; versioned classifier with preview before re-run (D42) | ✅ tested (`corpus.test.ts`: precision 100% on training and held-out sets; `classifier.test.ts`) |
+| Income inferred from a deposit | Money in is income only when the owner, a rule or a certain payroll match says so; suggestions leave it "Income not confirmed" (D41) | ✅ tested (`giving.test.ts`, e2e) |
+| A rule silently rewrites the owner's choices, or a crafted rule causes a slow match (ReDoS) | Rules never override owner choices, splits or matches; preview and conflicts before saving; phrase matching on normalised words, never regular expressions; generic-only payees refused; at most 10,000 rules (D43) | ✅ tested (`rules.test.ts`, `version5.test.ts`) |
+| Giving or family support revealing identities | Beneficiaries are nicknames only; six or more digits refused; country optional; no account or phone numbers stored (D45) | ✅ tested (`manage.test.ts`) |
+| A split or tampered file makes money appear or vanish | Parts must add to the row exactly with the same sign; strict v5 validation of every reference, direction and total; whole file refused otherwise (D44, D46) | ✅ tested (`version5.test.ts`: 44 cases) |
+| Migration produces a file that won't open | v4→v5 maps any direction-invalid choice to Unclassified with an explanation; v1–v4 fixtures open through migration (D46) | ✅ tested (`version4.test.ts`, `workspace-fixture.test.ts`) |
+| Formula injection or account numbers in category exports | Category names, descriptions and notes written as text with the formula prefix; 6+ digit runs become ••last4; privacy confirmation and audit entry before each download | ✅ tested (`export.test.ts`) |
+| Classifier or exports contacting the network | The dictionary ships in the app; no new dependencies; offline check and every browser test record requests and require none off the computer | ✅ tested (`categories.spec.ts`) |
+
 ## 4. Residual risks explained to the owner
 
 - An offline app cannot protect an unlocked session, a compromised Windows account or malware on the device.

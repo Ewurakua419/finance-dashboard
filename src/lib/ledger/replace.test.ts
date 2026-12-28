@@ -4,10 +4,10 @@
  * file that can't stand in for the old one changes nothing. SYNTHETIC data.
  */
 import { describe, expect, it } from "vitest";
-import { counted, expectValid, freshDoc, importFiles, later, readRequest, T0 } from "../../../tests/support/ledger";
+import { catId, counted, expectValid, freshDoc, importFiles, later, readRequest, setKey, T0 } from "../../../tests/support/ledger";
 import { hsbcCard, joint, lloyds, templateStatement, type Row, type StatementSpec } from "../../../tests/synthetic/household";
 import type { Id } from "../ids";
-import { confirmMatches, dismissSuggestion, linkTransactions, setTreatment, unlinkMatch } from "../reconcile";
+import { confirmMatches, dismissSuggestion, linkTransactions, unlinkMatch } from "../reconcile";
 import type { Transaction, WorkspaceDocument } from "../workspace/schema";
 import { describeResult, replaceStatement } from "./import";
 
@@ -44,7 +44,7 @@ describe("replaceStatement", () => {
     const link = doc.links[0];
     if (!link) throw new Error("expected an automatic match");
     doc = confirmMatches(doc, [link.id], later(1));
-    doc = setTreatment(doc, [row(doc, "SYNTHETIC EMPLOYER SALARY").id], "income", later(2));
+    doc = setKey(doc, [row(doc, "SYNTHETIC EMPLOYER SALARY").id], "salary", later(2));
 
     const corrected = file("lloyds-corrected.csv", lloyds([...LLOYDS_ROWS, { date: "2026-04-20", description: "SYNTHETIC BAKERY", out: "3.20" }]));
     const { doc: next, result } = replaceStatement(doc, oldId, await readRequest(doc, corrected), later(3));
@@ -56,7 +56,7 @@ describe("replaceStatement", () => {
     expect(next.statements.map((s) => s.fileName).sort()).toEqual(["card.csv", "lloyds-corrected.csv"]);
     expect(next.transactions.some((t) => t.statementId === oldId)).toBe(false);
     expect(counted(next)).toHaveLength(6);
-    expect(row(next, "SYNTHETIC EMPLOYER SALARY")).toMatchObject({ treatment: "income", statementId: result.statementId });
+    expect(row(next, "SYNTHETIC EMPLOYER SALARY")).toMatchObject({ category: { source: "owner", categoryId: catId(next, "salary") }, statementId: result.statementId });
     expect(next.links).toHaveLength(1);
     expect(next.links[0]).toMatchObject({ confirmed: true, outIds: [row(next, "HSBC CREDIT CARD").id], inIds: [row(next, "PAYMENT RECEIVED - THANK YOU").id] });
     expect(next.audit.some((a) => a.action === "statement.deleted" && a.detail.includes("replaced by a corrected file; 1 choice(s) and 1 match(es) carried over"))).toBe(true);

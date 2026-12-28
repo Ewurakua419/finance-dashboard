@@ -5,7 +5,7 @@
  * which dates are missing. SYNTHETIC data only.
  */
 import { describe, expect, it } from "vitest";
-import { counted, expectValid, freshDoc, importFiles, later, T0 } from "../../../tests/support/ledger";
+import { catId, counted, expectValid, freshDoc, importFiles, later, setKey, T0 } from "../../../tests/support/ledger";
 import { EURO_ACCOUNT, hsbcCard, joint, lloyds, savings, templateStatement, type StatementSpec } from "../../../tests/synthetic/household";
 import type { LocalDate } from "../dates";
 import { addAccount, addManualTransaction, deleteManualTransactions, updateAccount } from "../ledger";
@@ -21,7 +21,6 @@ import {
   rateFor,
   refreshMatches,
   saveFxRate,
-  setTreatment,
 } from "./index";
 
 const file = (name: string, spec: StatementSpec) => ({ name, text: templateStatement(spec) });
@@ -63,8 +62,8 @@ describe("linking by hand: every refusal has a reason", () => {
     expect(() => linkTransactions(doc, [id("SYNTHETIC OUT 10"), "txn_00000000-0000-4000-8000-000000000000" as never], T0)).toThrow(/no longer in this workspace/);
     expect(() => linkTransactions(doc, Array.from({ length: 21 }, (_, i) => `txn_00000000-0000-4000-8000-0000000000${String(i).padStart(2, "0")}` as never), T0)).toThrow(/up to 20 rows/);
 
-    const marked = setTreatment(doc, [id("SYNTHETIC OUT 20")], "spending", T0);
-    expect(() => linkTransactions(marked, [id("SYNTHETIC OUT 20"), id("SYNTHETIC IN 20")], T0)).toThrow(/set as spending or income/);
+    const marked = setKey(doc, [id("SYNTHETIC OUT 20")], "general-spending", T0);
+    expect(() => linkTransactions(marked, [id("SYNTHETIC OUT 20"), id("SYNTHETIC IN 20")], T0)).toThrow(/spending or income category/);
 
     // Across currencies, any amounts are allowed (the owner knows the rate).
     // With no rate entered, the link says only that the owner made it.
@@ -97,7 +96,7 @@ describe("linking by hand: every refusal has a reason", () => {
     doc = confirmMatches(doc, [], T0);
     expect(doc.links).toHaveLength(1);
     // Setting one side as an ordinary payment removes the link.
-    const reclassified = setTreatment(doc, [row(doc, "SYNTHETIC POT IN").id], "money-in", later(1));
+    const reclassified = setKey(doc, [row(doc, "SYNTHETIC POT IN").id], "unclassified", later(1));
     expect(reclassified.links).toHaveLength(0);
     // Deleting the manual side removes it too.
     const deleted = deleteManualTransactions(doc, [row(doc, "SYNTHETIC POT IN").id], later(2));

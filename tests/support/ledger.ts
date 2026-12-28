@@ -4,6 +4,7 @@
  * the Statements screen, and a strict validity check used after every change.
  */
 import { expect } from "vitest";
+import { categoryByKey, setCategory } from "../../src/lib/categories";
 import type { Id } from "../../src/lib/ids";
 import { identityFor, importStatements, readStatementFile, type KnownLayout } from "../../src/lib/ledger";
 import { createWorkspaceDocument, validateWorkspaceDocument, type WorkspaceDocument } from "../../src/lib/workspace";
@@ -49,3 +50,11 @@ export async function importFiles(doc: WorkspaceDocument, files: readonly Import
 export function counted(doc: WorkspaceDocument) {
   return doc.transactions.filter((t) => t.duplicateOf === null);
 }
+
+/** Put rows in the built-in category with `key`, as the owner. */
+export function setKey(doc: WorkspaceDocument, ids: readonly Id<"transaction">[], key: string, now = T0): WorkspaceDocument {
+  return setCategory(doc, ids, { categoryId: categoryByKey(doc, key).id }, now);
+}
+
+/** The ID of the built-in category with `key`. */
+export const catId = (doc: WorkspaceDocument, key: string) => categoryByKey(doc, key).id;
