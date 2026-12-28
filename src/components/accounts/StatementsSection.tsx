@@ -31,7 +31,10 @@ import {
   type StatementStatus,
 } from "@/lib/ledger";
 import type { SessionSnapshot } from "@/lib/session/controller";
-import type { PdfLayout, WorkspaceDocument } from "@/lib/workspace/schema";
+import type { Link as MatchLink, PdfLayout, WorkspaceDocument } from "@/lib/workspace/schema";
+import Link from "next/link";
+import { confirmMatches, reconcileStatements } from "@/lib/reconcile";
+import { linkKindLabel } from "@/components/reconciliation/shared";
 import { useSessionController } from "@/components/session/SessionProvider";
 import { downloadText, formatDate, plural } from "@/components/common/format";
 import { ColumnMappingDialog } from "./ColumnMappingDialog";
@@ -118,6 +121,7 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
   const inputId = useId();
   const [staged, setStaged] = useState<Staged[]>([]);
   const [results, setResults] = useState<string[]>([]);
+  const [matched, setMatched] = useState<readonly MatchLink[]>([]);
   const [progress, setProgress] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -141,9 +145,9 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
       requests.push({ fileName: item.fileName, sha256: item.read.sha256, parsed, identity: await identityFor(current, parsed), chosenAccountId: item.chosenAccountId });
     }
     const label = `Import ${plural(requests.length, "file")}`;
-    const outcome = controller.apply<ImportResult[]>(label, (d, now) => {
+    const outcome = controller.apply<{ results: ImportResult[]; matched: readonly MatchLink[] }>(label, (d, now) => {
       const r = importStatements(d, requests, now);
-      return { doc: r.doc, value: r.results };
+      return { doc: r.doc, value: { results: r.results, matched: r.matched } };
     });
     if (!outcome.ok) {
       setMessage(outcome.message);
@@ -151,7 +155,8 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
     }
     const done = new Set(items.map((i) => i.key));
     setStaged((prev) => prev.filter((s) => !done.has(s.key)));
-    setResults((prev) => [...outcome.value.map(describeResult), ...prev].slice(0, 200));
+    setResults((prev) => [...outcome.value.results.map(describeResult), ...prev].slice(0, 200));
+    if (outcome.value.matched.length > 0) setMatched((prev) => [...outcome.value.matched, ...prev]);
   }
 
   async function read(fileName: string, bytes: Uint8Array, options: ReadOptions, label: string): Promise<ReadFile> {
@@ -224,15 +229,17 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
   }
 
   // ── Statement list ─────────────────────────────────────────────────────────
+  const reconciliations = useMemo(() => new Map(reconcileStatements(doc).map((r) => [r.statement.id as string, r])), [doc]);
+  const toCheck = [...reconciliations.values()].filter((r) => r.status === "needs-reconciliation").length;
   const rows = useMemo(
     () =>
       doc.statements
         .map((statement) => {
           const checks = checkStatement(doc, statement);
-          return { statement, checks, status: statementStatus(statement, checks), period: statementPeriod(doc, statement), account: doc.accounts.find((a) => a.id === statement.accountId) ?? null };
+          return { statement, checks, status: statementStatus(statement, checks), period: statementPeriod(doc, statement), account: doc.accounts.find((a) => a.id === statement.accountId) ?? null, comments: reconciliations.get(statement.id)?.comments ?? [] };
         })
         .sort((a, b) => ((b.period.to ?? "") === (a.period.to ?? "") ? (b.statement.importedAt < a.statement.importedAt ? -1 : 1) : (b.period.to ?? "") < (a.period.to ?? "") ? -1 : 1)),
-    [doc],
+    [doc, reconciliations],
   );
   const visible = rows.filter(
     (r) => (accountFilter === "all" || (accountFilter === "unassigned" ? r.statement.accountId === null : r.statement.accountId === accountFilter)) && (statusFilter === "all" || r.status === statusFilter),
@@ -329,6 +336,41 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
         </div>
       )}
 
+      {matched.filter((l) => doc.links.some((x) => x.id === l.id && !x.confirmed)).length > 0 && (
+        <div className="callout callout-stack" role="status" data-testid="auto-match-notice">
+          {(() => {
+            const pending = matched.filter((l) => doc.links.some((x) => x.id === l.id && !x.confirmed));
+            return (
+              <>
+                <p>
+                  <strong>{plural(pending.length, "payment")} matched automatically between your accounts.</strong> {pending.length === 1 ? "It is" : "They are"} counted once, as{" "}
+                  {[...new Set(pending.map((l) => linkKindLabel(doc, l).toLowerCase()))].join(" or ")}, not as spending or income.
+                </p>
+                <div className="button-row">
+                  <button
+                    type="button"
+                    className="button"
+                    disabled={busy}
+                    onClick={() => {
+                      const ids = pending.map((l) => l.id);
+                      const r = controller?.apply(ids.length === 1 ? "Keep a match" : `Keep ${ids.length} matches`, (d, now) => ({ doc: confirmMatches(d, ids, now), value: null }));
+                      if (r && !r.ok) setMessage(r.message);
+                      else setMatched([]);
+                    }}
+                    data-testid="keep-auto-matches"
+                  >
+                    Looks right: keep {pending.length === 1 ? "it" : "them"}
+                  </button>
+                  <Link className="button button-secondary" href="/reconciliation/#matches" data-testid="review-auto-matches">
+                    Review or change
+                  </Link>
+                </div>
+              </>
+            );
+          })()}
+        </div>
+      )}
+
       {staged.length > 0 && (
         <div className="staged">
           <h3>Files waiting</h3>
@@ -406,6 +448,11 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
       )}
 
       <h3>Uploaded statements</h3>
+      {toCheck > 0 && (
+        <p data-testid="statements-to-check">
+          <Link href="/reconciliation/">{plural(toCheck, "statement")} to check</Link> — their figures don&apos;t all agree. View details on the Reconciliation page.
+        </p>
+      )}
       {doc.statements.length === 0 ? (
         <p className="muted" data-testid="no-statements">No statements uploaded yet.</p>
       ) : (
@@ -472,11 +519,12 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
                   <th scope="col">Dates covered</th>
                   <th scope="col">Transactions</th>
                   <th scope="col">Status</th>
+                  <th scope="col">Comments</th>
                   <th scope="col"><span className="visually-hidden">Actions</span></th>
                 </tr>
               </thead>
               <tbody>
-                {visible.map(({ statement, checks, status, period, account }) => (
+                {visible.map(({ statement, checks, status, period, account, comments }) => (
                   <tr key={statement.id} data-testid="statement-row">
                     <td>
                       <input type="checkbox" aria-label={`Select ${statement.fileName}`} checked={selected.has(statement.id)} onChange={() => toggle(statement.id)} />
@@ -501,6 +549,13 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
                     </td>
                     <td>
                       <span className={`badge badge-${status}`}>{STATEMENT_STATUS_LABELS[status]}</span>
+                    </td>
+                    <td className="cell-wrap" data-testid="statement-comments">
+                      <ul className="comments-list">
+                        {comments.map((c) => (
+                          <li key={c}>{c}</li>
+                        ))}
+                      </ul>
                     </td>
                     <td>
                       <button type="button" className="button button-secondary" onClick={() => setDetails(statement.id)}>

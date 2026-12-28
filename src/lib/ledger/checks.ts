@@ -152,8 +152,9 @@ function runningBalanceCheck(rows: readonly Transaction[], owed: boolean, openin
   };
 }
 
-export function checkStatement(doc: WorkspaceDocument, statement: Statement): StatementChecks {
-  const rows = statementRows(doc, statement.id);
+/** `rows` may be passed when the caller already has the statement's rows (any order). */
+export function checkStatement(doc: WorkspaceDocument, statement: Statement, rows: readonly Transaction[] = statementRows(doc, statement.id)): StatementChecks {
+  if (rows.some((t, i) => i > 0 && ((rows[i - 1] as Transaction).sourceRow ?? 0) > (t.sourceRow ?? 0))) rows = [...rows].sort((a, b) => (a.sourceRow ?? 0) - (b.sourceRow ?? 0));
   const account: Account | undefined = statement.accountId ? doc.accounts.find((a) => a.id === statement.accountId) : undefined;
   const owed = account ? usesAmountOwed(account.type) : false;
   let extractedIn = 0;

@@ -1,11 +1,22 @@
 "use client";
 
 import Link from "next/link";
-import { useState, type FormEvent } from "react";
-import { checkStatement, statementStatus } from "@/lib/ledger";
+import { useMemo, useState, type FormEvent } from "react";
+import { checkStatement, statementStatus, accountLabel, monthsWithTransactions } from "@/lib/ledger";
+import { endOfMonth, formatMonthLabel, localToday, type DateRange, type LocalDate } from "@/lib/dates";
+import {
+  accountCashFlow,
+  householdTotals,
+  needsAttention,
+  periodCoverage,
+  reconcileStatements,
+  repaymentViews,
+  upcomingCommitments,
+  type DateBasisChoice,
+} from "@/lib/reconcile";
 import type { WorkspaceDocument } from "@/lib/workspace/schema";
 import { useSession, useSessionController } from "@/components/session/SessionProvider";
-import { plural } from "@/components/common/format";
+import { formatDate, formatMinor, plural } from "@/components/common/format";
 
 function HouseholdCard() {
   const controller = useSessionController();
@@ -93,6 +104,171 @@ function RecordsCard({ doc }: { doc: WorkspaceDocument }) {
   );
 }
 
+function Tile({ label, value, note, testId }: { label: string; value: string; note?: string | undefined; testId: string }) {
+  return (
+    <div className="total-tile" data-testid={testId}>
+      <span className="muted">{label}</span>
+      <strong>{value}</strong>
+      {note && <span className="field-note">{note}</span>}
+    </div>
+  );
+}
+
+/**
+ * Household money for a period (PRD §5, I-4): spending counted once, card
+ * repayments and transfers shown apart, one-sided transfers held as unresolved.
+ */
+function MoneyCard({ doc }: { doc: WorkspaceDocument }) {
+  const months = useMemo(() => monthsWithTransactions(doc), [doc]);
+  const [period, setPeriod] = useState<string>("all");
+  const [basis, setBasis] = useState<DateBasisChoice>("transaction");
+  const range: DateRange | null = useMemo(() => {
+    if (period === "all" || !months.includes(period)) return null;
+    const from = `${period}-01` as LocalDate;
+    return { from, to: endOfMonth(from) };
+  }, [period, months]);
+  const reconciliations = useMemo(() => reconcileStatements(doc), [doc]);
+  const totals = useMemo(() => householdTotals(doc, range), [doc, range]);
+  const coverage = useMemo(() => (range ? periodCoverage(doc, range, reconciliations).filter((c) => c.status !== "complete") : []), [doc, range, reconciliations]);
+  const flows = useMemo(() => accountCashFlow(doc, range, basis).filter((f) => f.count > 0), [doc, range, basis]);
+  const commitments = useMemo(() => upcomingCommitments(repaymentViews(doc, localToday(), reconciliations)), [doc, reconciliations]);
+  const attention = reconciliations.filter(needsAttention).length;
+  const unresolvedLinks = totals.reduce((n, t) => n + t.unresolvedCount, 0);
+  if (doc.transactions.length === 0) return null;
+
+  return (
+    <section className="card" aria-labelledby="money-heading" data-testid="money-card">
+      <h2 id="money-heading">Household money</h2>
+      <div className="toolbar">
+        <label className="inline-select">
+          Period{" "}
+          <select value={period} onChange={(e) => setPeriod(e.target.value)} data-testid="money-period">
+            <option value="all">All dates</option>
+            {months.map((m) => (
+              <option key={m} value={m}>{formatMonthLabel(`${m}-01` as LocalDate)}</option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <p className="field-note">
+        Card purchases count as spending when they happen. Paying the card from your bank is money moved between your own accounts, so it
+        isn&apos;t counted again, and it isn&apos;t income on the card.
+      </p>
+      {totals.map((t) => {
+        const moved = t.internal.transfer + t.internal["card-repayment"] + t.internal["loan-repayment"] + t.internal["savings-contribution"] + t.internal["savings-withdrawal"];
+        return (
+          <div key={t.currency} data-testid={`money-${t.currency}`}>
+            {totals.length > 1 && <h3>{t.currency}</h3>}
+            <div className="totals-grid">
+              <Tile testId="total-spending" label="Spending" value={formatMinor(t.spending, t.currency)} note={t.refunds > 0 ? `Net of refunds: ${formatMinor(t.netSpending, t.currency)}` : undefined} />
+              <Tile testId="total-refunds" label="Refunds" value={formatMinor(t.refunds, t.currency)} />
+              <Tile testId="total-fees" label="Fees and interest" value={formatMinor(t.feesInterest, t.currency)} />
+              {t.cashAdvance > 0 && <Tile testId="total-cash" label="Card cash withdrawals" value={formatMinor(t.cashAdvance, t.currency)} />}
+              <Tile testId="total-income" label="Income" value={formatMinor(t.income, t.currency)} />
+              <Tile testId="total-unclassified" label="Other money in / out" value={`${formatMinor(t.unclassifiedIn, t.currency)} / ${formatMinor(t.unclassifiedOut, t.currency)}`} note="Categories come in a later step" />
+              <Tile
+                testId="total-moved"
+                label="Moved between your accounts"
+                value={formatMinor(moved, t.currency)}
+                note={t.internal["card-repayment"] > 0 ? `Card repayments: ${formatMinor(t.internal["card-repayment"], t.currency)}` : undefined}
+              />
+              {t.unresolvedCount > 0 && (
+                <Tile
+                  testId="total-unresolved"
+                  label="Other side not found yet"
+                  value={`${formatMinor(t.unresolvedIn, t.currency)} in / ${formatMinor(t.unresolvedOut, t.currency)} out`}
+                  note={`${plural(t.unresolvedCount, "transaction")}, not counted as spending or income`}
+                />
+              )}
+            </div>
+          </div>
+        );
+      })}
+      {(attention > 0 || unresolvedLinks > 0) && (
+        <p className="callout" data-testid="money-attention">
+          {attention > 0 && (
+            <>
+              {plural(attention, "statement")} need reconciliation. <Link href="/reconciliation/">View details</Link>.{" "}
+            </>
+          )}
+          {unresolvedLinks > 0 && (
+            <>
+              {plural(unresolvedLinks, "transaction")} look like transfers or repayments whose other side isn&apos;t imported.{" "}
+              <Link href="/reconciliation/#matches">Review matches</Link>.
+            </>
+          )}
+        </p>
+      )}
+      {coverage.length > 0 && (
+        <ul className="comments-list" data-testid="money-coverage">
+          {coverage.map((c) => (
+            <li key={c.account.id}>
+              {accountLabel(c.account)}: {c.note}
+            </li>
+          ))}
+        </ul>
+      )}
+      {commitments.length > 0 && (
+        <>
+          <h3>Card repayments still to come</h3>
+          <ul className="comments-list" data-testid="money-commitments">
+            {commitments.map((c) => (
+              <li key={c.currency}>
+                {formatMinor(c.total, c.currency)} scheduled:{" "}
+                {c.items.map((i) => `${i.card ? accountLabel(i.card) : "a card"}${i.repayment.date ? ` on ${formatDate(i.repayment.date)}` : ""}`).join(", ")}. A
+                commitment of money you already spent, not new spending. <Link href="/reconciliation/#repayments">Details</Link>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      {flows.length > 0 && (
+        <>
+          <h3>By account</h3>
+          <div className="toolbar">
+            <label className="inline-select">
+              Date by{" "}
+              <select value={basis} onChange={(e) => setBasis(e.target.value as DateBasisChoice)} data-testid="money-basis">
+                <option value="transaction">Transaction date</option>
+                <option value="posting">Posting date</option>
+              </select>
+            </label>
+          </div>
+          <div className="table-wrap">
+            <table className="table" data-testid="money-accounts">
+              <thead>
+                <tr>
+                  <th scope="col">Account</th>
+                  <th scope="col" className="num">Money in</th>
+                  <th scope="col" className="num">Money out</th>
+                  <th scope="col" className="num">Of which between your accounts</th>
+                  <th scope="col" className="num">Transactions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {flows.map((f) => (
+                  <tr key={f.account.id}>
+                    <td>
+                      {accountLabel(f.account)}
+                      {f.postingFallback > 0 && <div className="field-note">{plural(f.postingFallback, "row")} without a posting date, dated by transaction date</div>}
+                    </td>
+                    <td className="num">{formatMinor(f.moneyIn, f.currency)}</td>
+                    <td className="num">{formatMinor(f.moneyOut, f.currency)}</td>
+                    <td className="num">
+                      {formatMinor(f.internalIn, f.currency)} in / {formatMinor(f.internalOut, f.currency)} out
+                    </td>
+                    <td className="num">{f.count}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+    </section>
+  );
+}
+
 export function OverviewContent() {
   const session = useSession();
 
@@ -114,6 +290,7 @@ export function OverviewContent() {
     <>
       <HouseholdCard key={session.kind === "open" ? session.document.household.id : "none"} />
       {session.kind === "open" && <RecordsCard doc={session.document} />}
+      {session.kind === "open" && <MoneyCard doc={session.document} />}
     </>
   );
 }

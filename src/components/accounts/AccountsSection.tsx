@@ -1,6 +1,9 @@
 "use client";
 
-import { useId, useState, type FormEvent } from "react";
+import { useId, useMemo, useState, type FormEvent } from "react";
+import Link from "next/link";
+import { localToday } from "@/lib/dates";
+import { accountCoverage } from "@/lib/reconcile";
 import type { LocalDate } from "@/lib/dates";
 import {
   ACCOUNT_STATUS_LABELS,
@@ -222,6 +225,8 @@ export function AccountsSection({ session }: { session: OpenSnapshot }) {
     transactions: doc.transactions.filter((t) => t.accountId === account.id && t.duplicateOf === null).length,
   });
 
+  const coverage = useMemo(() => new Map(accountCoverage(doc, localToday()).map((c) => [c.account.id as string, c])), [doc]);
+
   return (
     <section className="card" aria-labelledby="accounts-heading" data-testid="accounts-section">
       <h2 id="accounts-heading">Accounts</h2>
@@ -238,6 +243,7 @@ export function AccountsSection({ session }: { session: OpenSnapshot }) {
                 <th scope="col">Status</th>
                 <th scope="col">Statements</th>
                 <th scope="col">Transactions</th>
+                <th scope="col">Comments</th>
                 <th scope="col"><span className="visually-hidden">Actions</span></th>
               </tr>
             </thead>
@@ -263,6 +269,19 @@ export function AccountsSection({ session }: { session: OpenSnapshot }) {
                     </td>
                     <td>{c.statements}</td>
                     <td>{c.transactions.toLocaleString("en-GB")}</td>
+                    <td className="cell-wrap" data-testid="account-comments">
+                      <ul className="comments-list">
+                        {(coverage.get(a.id)?.comments ?? []).map((line) =>
+                          line.endsWith("View details") ? (
+                            <li key={line}>
+                              {line.replace(/ — View details$/, "")} — <Link href="/reconciliation/">View details</Link>
+                            </li>
+                          ) : (
+                            <li key={line}>{line}</li>
+                          ),
+                        )}
+                      </ul>
+                    </td>
                     <td>
                       <div className="button-row">
                         <button type="button" className="button button-secondary" disabled={busy} onClick={() => setEditing(a)} data-testid="edit-account">Change</button>

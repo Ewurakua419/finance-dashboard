@@ -393,3 +393,103 @@ export function describeResult(result: ImportResult): string {
     }
   }
 }
+
+// ── Replacing a statement with a corrected file (PRD §7.3) ──────────────────
+
+export type ReplaceResult =
+  | { readonly kind: "replaced"; readonly statementId: Id<"statement">; readonly kept: number; readonly carried: number; readonly linksKept: number; readonly linksDropped: number; readonly message: string }
+  | { readonly kind: "failed"; readonly message: string };
+
+/**
+ * Replace a statement with a corrected or re-read file "without losing
+ * original evidence or confirmed classifications": the new file is imported
+ * to the same account, the owner's choices on the old rows (how each counts,
+ * matches made or kept by the owner) move to the identical rows of the new
+ * file (same date, amount and description, in order), and then the old
+ * statement is deleted. Choices for rows that no longer exist are dropped and
+ * their matched counterparts become unmatched. One change: undo restores all.
+ */
+export function replaceStatement(doc: WorkspaceDocument, oldId: Id<"statement">, request: Omit<ImportRequest, "chosenAccountId">, now: Date = new Date()): { doc: WorkspaceDocument; result: ReplaceResult } {
+  const old = doc.statements.find((s) => s.id === oldId);
+  if (!old) return { doc, result: { kind: "failed", message: "That statement is no longer in this workspace." } };
+  if (old.fileSha256 === request.sha256) return { doc, result: { kind: "failed", message: "This is the same file as the statement it would replace, so nothing changed." } };
+  const twin = doc.statements.find((s) => s.fileSha256 === request.sha256);
+  if (twin) return { doc, result: { kind: "failed", message: `This file is already uploaded as ${twin.fileName}.` } };
+  // The corrected file must be for the same account: its own account number decides, not the old statement's account.
+  const account = old.accountId ? doc.accounts.find((a) => a.id === old.accountId) : undefined;
+  if (account && request.identity) {
+    const owner = accountWithFingerprint(doc, request.identity.fingerprint);
+    if (owner && owner.account.id !== account.id) {
+      return { doc, result: { kind: "failed", message: `This file is for "${owner.account.nickname}", not "${account.nickname}". Upload it as a new statement instead.` } };
+    }
+    if (!owner && account.identity) {
+      return { doc, result: { kind: "failed", message: `The account number in this file (ending ${request.identity.last4}) isn't the one for "${account.nickname}". Upload it as a new statement instead.` } };
+    }
+  }
+  // Import first, while the old rows still exist, so nothing is lost if the new file fails.
+  const { doc: imported, results } = importStatements(doc, [{ ...request, chosenAccountId: old.accountId }], now);
+  const result = results[0];
+  if (!result || result.kind !== "imported") return { doc, result: { kind: "failed", message: result && "message" in result ? result.message : "The corrected file couldn't be imported." } };
+  if (old.accountId !== null && result.accountId !== old.accountId) return { doc, result: { kind: "failed", message: result.unassignedReason ?? "The corrected file is for a different account or currency." } };
+
+  // Map old rows to new rows with the same key, in source order.
+  const key = (t: Transaction) => `${t.date}|${t.amount}|${t.description.normalize("NFKD").toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim()}`;
+  const oldRows = imported.transactions.filter((t) => t.statementId === old.id).sort((a, b) => (a.sourceRow ?? 0) - (b.sourceRow ?? 0));
+  const newRows = imported.transactions.filter((t) => t.statementId === result.statementId).sort((a, b) => (a.sourceRow ?? 0) - (b.sourceRow ?? 0));
+  const pool = new Map<string, Transaction[]>();
+  for (const t of newRows) pool.set(key(t), [...(pool.get(key(t)) ?? []), t]);
+  const map = new Map<string, Id<"transaction">>();
+  for (const t of oldRows) {
+    const candidates = pool.get(key(t));
+    const next = candidates?.shift();
+    if (next) map.set(t.id, next.id);
+  }
+  const treatments = new Map<string, Transaction["treatment"]>();
+  for (const t of oldRows) if (t.treatment !== null && map.has(t.id)) treatments.set(map.get(t.id) as string, t.treatment);
+  // Owner links (and kept automatic ones) move with their rows; the rest go, and matching runs again.
+  const oldIds = new Set<string>(oldRows.map((t) => t.id));
+  let linksKept = 0;
+  let linksDropped = 0;
+  const links: Link[] = [];
+  for (const l of imported.links) {
+    const legs = [...l.outIds, ...l.inIds];
+    if (!legs.some((id) => oldIds.has(id))) {
+      links.push(l);
+      continue;
+    }
+    const keep = l.origin === "owner" || l.confirmed;
+    if (keep && legs.every((id) => !oldIds.has(id) || map.has(id))) {
+      links.push({ ...l, outIds: l.outIds.map((id) => map.get(id) ?? id), inIds: l.inIds.map((id) => map.get(id) ?? id) });
+      linksKept += 1;
+    } else {
+      linksDropped += 1;
+    }
+  }
+  let next: WorkspaceDocument = {
+    ...imported,
+    links,
+    transactions: imported.transactions
+      .filter((t) => t.statementId !== old.id)
+      .map((t) => (treatments.has(t.id) ? { ...t, treatment: treatments.get(t.id) ?? null } : t)),
+    statements: imported.statements.filter((s) => s.id !== old.id),
+    dismissedMatches: imported.dismissedMatches.map((d) => ({ ...d, ids: d.ids.map((id) => map.get(id) ?? id).sort() as Id<"transaction">[] })),
+  };
+  // An automatic link the import just made to a new row loses to the owner's carried-over
+  // link, which comes earlier in the list: keep the first link that lists each row.
+  const claimed = new Set<string>();
+  next = {
+    ...next,
+    links: next.links.filter((l) => {
+      const legs = [...l.outIds, ...l.inIds];
+      if (legs.some((id) => claimed.has(id))) return false;
+      for (const id of legs) claimed.add(id);
+      return true;
+    }),
+  };
+  next = recomputeDuplicates(next, old.accountId ? new Set([old.accountId]) : undefined);
+  next = appendAudit(next, "statement.deleted", `${old.fileName} replaced by a corrected file; ${treatments.size} choice(s) and ${linksKept} match(es) carried over.`, now);
+  next = refreshMatches(next, now).doc;
+  const kept = map.size;
+  const message = `${old.fileName} was replaced by ${request.fileName}. ${kept} of ${oldRows.length} rows are the same in both files; ${treatments.size} of your choices and ${linksKept} match(es) were kept${linksDropped ? `, and ${linksDropped} match(es) whose rows changed were removed` : ""}.`;
+  return { doc: next, result: { kind: "replaced", statementId: result.statementId, kept, carried: treatments.size, linksKept, linksDropped, message } };
+}

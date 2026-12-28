@@ -405,7 +405,15 @@ export function linkTransactions(doc: WorkspaceDocument, ids: readonly Id<"trans
       for (const e of allEvidence(pairEvidence(expected, o, from, i, to))) if (e !== "amount-and-dates" || currencies.size === 1) evidence.add(e);
     }
   }
-  if (currencies.size > 1) evidence.add("exchange-rate");
+  if (currencies.size > 1) {
+    // Only when a rate the owner entered brings the two totals within the tolerance.
+    const outTotal = outs.reduce((s, t) => s - t.amount, 0);
+    const inTotal = ins.reduce((s, t) => s + t.amount, 0);
+    const first = outs[0] as Transaction;
+    const into = ins[0] as Transaction;
+    const rate = rateFor(doc, first.currency, into.currency, first.date);
+    if (rate && !percentDifference(convertAtRate(outTotal, first.currency, into.currency, rate), inTotal).exceeds) evidence.add("exchange-rate");
+  }
   const link: Link = {
     id: newId("link"),
     outIds: outs.map((t) => t.id),

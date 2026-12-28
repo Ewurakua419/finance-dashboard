@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { accountLabel, checkStatement, findLayout, statementPeriod, statementStatus, STATEMENT_STATUS_LABELS, usesAmountOwed, type AmountCheck, type CheckStatus } from "@/lib/ledger";
 import { AUTO_PDF_LAYOUT_ID } from "@/lib/pdf";
 import type { AccountMatch, RepaymentBasis, StatementField, StatementFieldKey, WorkspaceDocument, Statement } from "@/lib/workspace/schema";
@@ -179,6 +180,9 @@ export function StatementDetailsDialog({ statementId, onClose }: { statementId: 
           <li key={i}>{c.note}</li>
         ))}
       </ul>
+      <p className="field-note">
+        To see where a difference is and which rows may cause it, open <Link href="/reconciliation/#statements">Reconciliation</Link>.
+      </p>
 
       {statement.fields.length > 0 && (
         <>
@@ -219,7 +223,7 @@ export function StatementDetailsDialog({ statementId, onClose }: { statementId: 
           </p>
           <p className="field-note">
             This is a notice of a payment still to come, not a transaction: it isn&apos;t added to your records and isn&apos;t counted again if the
-            statement is uploaded twice. Matching it to the actual payment comes with reconciliation.
+            statement is uploaded twice. When the payment arrives from your bank it is matched to this notice: see <Link href="/reconciliation/#repayments">Reconciliation</Link>.
           </p>
         </>
       )}

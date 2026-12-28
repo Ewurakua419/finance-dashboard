@@ -5,7 +5,7 @@
  */
 import { expect } from "vitest";
 import type { Id } from "../../src/lib/ids";
-import { identityFor, importStatements, readStatementFile, type ImportResult, type KnownLayout } from "../../src/lib/ledger";
+import { identityFor, importStatements, readStatementFile, type KnownLayout } from "../../src/lib/ledger";
 import { createWorkspaceDocument, validateWorkspaceDocument, type WorkspaceDocument } from "../../src/lib/workspace";
 import { bytes } from "../synthetic/csv-statements";
 
@@ -30,14 +30,17 @@ export interface ImportFile {
   readonly layout?: KnownLayout;
 }
 
+/** Read one file into an import request, as the Statements screen does. */
+export async function readRequest(doc: WorkspaceDocument, file: ImportFile) {
+  const read = await readStatementFile(doc, file.name, bytes(file.text), { layout: file.layout ?? null });
+  if (read.outcome.kind !== "parsed") throw new Error(`${file.name} was not parsed: ${read.outcome.kind} ${"message" in read.outcome ? read.outcome.message : ""}`);
+  return { fileName: file.name, sha256: read.sha256, parsed: read.outcome.parsed, identity: await identityFor(doc, read.outcome.parsed), chosenAccountId: file.chosen ?? null };
+}
+
 /** Read and import files as one batch, as the Statements screen does. */
-export async function importFiles(doc: WorkspaceDocument, files: readonly ImportFile[], now = T0): Promise<{ doc: WorkspaceDocument; results: ImportResult[] }> {
+export async function importFiles(doc: WorkspaceDocument, files: readonly ImportFile[], now = T0): Promise<ReturnType<typeof importStatements>> {
   const requests = [];
-  for (const file of files) {
-    const read = await readStatementFile(doc, file.name, bytes(file.text), { layout: file.layout ?? null });
-    if (read.outcome.kind !== "parsed") throw new Error(`${file.name} was not parsed: ${read.outcome.kind} ${"message" in read.outcome ? read.outcome.message : ""}`);
-    requests.push({ fileName: file.name, sha256: read.sha256, parsed: read.outcome.parsed, identity: await identityFor(doc, read.outcome.parsed), chosenAccountId: file.chosen ?? null });
-  }
+  for (const file of files) requests.push(await readRequest(doc, file));
   const result = importStatements(doc, requests, now);
   expectValid(result.doc);
   return result;

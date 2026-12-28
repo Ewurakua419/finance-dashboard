@@ -12,7 +12,12 @@
  *    v2 → v3 migration with every record intact.
  *  - workspace-v3.hfw: data version 3 (Phase 3): the v2 content plus an
  *    imported PDF statement read through a saved PDF layout, and an account
- *    that remembers a second identity. To regenerate it (only when
+ *    that remembers a second identity. FROZEN since Phase 4. It must open
+ *    through the v3 → v4 migration.
+ *  - workspace-v4.hfw: data version 4 (Phase 4): the v3 content plus a card
+ *    statement and its repayment from the current account matched and
+ *    confirmed, an owner's choice of how a row counts, a match the owner
+ *    said was wrong, and an exchange rate. To regenerate it (only when
  *    deliberately starting a new fixture generation, never to "fix" a failing
  *    test):
  *      UPDATE_WORKSPACE_FIXTURE=1 npx vitest run tests/unit/workspace-fixture.test.ts
@@ -34,6 +39,7 @@ import {
   parseHeader,
 } from "@/lib/crypto/workspace-cipher";
 import { accountIdentity, addAccount, addManualTransaction, addPerson, identityFor, importStatements, readStatementFile } from "@/lib/ledger";
+import { confirmMatches, dismissSuggestion, saveFxRate, setTreatment } from "@/lib/reconcile";
 import { savePdfLayout } from "@/lib/pdf";
 import { CURRENT_SCHEMA_VERSION, createWorkspaceDocument, decodeDocument, encodeDocument, setAutoLockMinutes } from "@/lib/workspace";
 import { layoutFromPreview, nodePdfReader } from "../support/pdf";
@@ -45,6 +51,7 @@ const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/${name}`, i
 const V1_PASSPHRASE = "SYNTHETIC fixture passphrase v1";
 const V2_PASSPHRASE = "SYNTHETIC fixture passphrase v2";
 const V3_PASSPHRASE = "SYNTHETIC fixture passphrase v3";
+const V4_PASSPHRASE = "SYNTHETIC fixture passphrase v4";
 
 async function open(name: string, passphrase: string) {
   const bytes = toBytes(await readFile(fixture(name)));
@@ -184,12 +191,7 @@ async function buildV3Document() {
   return importStatements(doc, [{ fileName: read.fileName, sha256: read.sha256, parsed, identity: await identityFor(doc, parsed), chosenAccountId: savings.id }], T0).doc;
 }
 
-describe("committed v3 workspace fixture", () => {
-  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v3 fixture", async () => {
-    const master = await deriveMasterKey(V3_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
-    await writeFile(fixture("workspace-v3.hfw"), await encryptWorkspace(encodeDocument(await buildV3Document()), master));
-  });
-
+describe("committed v3 workspace fixture (frozen)", () => {
   it("exists and has production key settings", async () => {
     expect(existsSync(fixture("workspace-v3.hfw"))).toBe(true);
     const { header } = await open("workspace-v3.hfw", V3_PASSPHRASE);
@@ -224,5 +226,71 @@ describe("committed v3 workspace fixture", () => {
     expect(pdfStatement?.identity?.last4).toBe("3517");
     expect(doc.transactions.filter((t) => t.statementId === pdfStatement?.id)).toHaveLength(6);
     expect(JSON.stringify(doc)).not.toContain("99993517");
+  });
+});
+
+const V4_CARD_CSV = [
+  "Bank or provider,Account nickname,Account type,Currency,Account or card number,Statement start date,Statement end date,Statement issue date,Opening balance,Closing balance,Total money in,Total money out,Transaction date,Posting date,Description,Money in,Money out,Running balance,Type code,Reference,Page",
+  "SYNTHETIC CARD CO,SYNTHETIC Card,credit card,GBP,99994321,01/03/2026,31/03/2026,,,,,,04/03/2026,,SYNTHETIC BOOKSHOP,,120.00,,,,1",
+  ",,,,,,,,,,,,28/03/2026,,PAYMENT RECEIVED - THANK YOU,120.00,,,,,1",
+].join("\r\n");
+const V4_CURRENT_CSV = [
+  "Bank or provider,Account nickname,Account type,Currency,Account or card number,Statement start date,Statement end date,Statement issue date,Opening balance,Closing balance,Total money in,Total money out,Transaction date,Posting date,Description,Money in,Money out,Running balance,Type code,Reference,Page",
+  "SYNTHETIC BANK A,SYNTHETIC Joint current,current,GBP,99990001,01/04/2026,30/04/2026,,,,,,26/03/2026,,SYNTHETIC CARD CO PAYMENT,,120.00,,DD,,1",
+  ",,,,,,,,,,,,02/04/2026,,SYNTHETIC INTEREST,1.25,,,,,1",
+  ",,,,,,,,,,,,10/04/2026,,SYNTHETIC TO SAVINGS,,40.00,,,,1",
+].join("\r\n");
+
+/** Phase 4 additions on top of the Phase 3 content. */
+async function buildV4Document() {
+  let doc = await buildV3Document();
+  const requests = [];
+  for (const [name, text] of [["SYNTHETIC-card-2026-03.csv", V4_CARD_CSV], ["SYNTHETIC-current-2026-04.csv", V4_CURRENT_CSV]] as const) {
+    const read = await readStatementFile(doc, name, utf8Encode(text));
+    if (read.outcome.kind !== "parsed") throw new Error(`fixture statement did not parse: ${read.outcome.kind}`);
+    requests.push({ fileName: read.fileName, sha256: read.sha256, parsed: read.outcome.parsed, identity: await identityFor(doc, read.outcome.parsed), chosenAccountId: null });
+  }
+  doc = importStatements(doc, requests, T0).doc;
+  doc = confirmMatches(doc, doc.links.map((l) => l.id), T0);
+  const interest = doc.transactions.find((t) => t.description === "SYNTHETIC INTEREST");
+  const toSavings = doc.transactions.find((t) => t.description === "SYNTHETIC TO SAVINGS");
+  const savingsIn = doc.transactions.find((t) => t.description === "SYNTHETIC transfer in");
+  if (!interest || !toSavings || !savingsIn) throw new Error("fixture setup failed");
+  doc = setTreatment(doc, [interest.id], "income", T0);
+  doc = dismissSuggestion(doc, { outIds: [toSavings.id], inIds: [savingsIn.id] }, T0);
+  return saveFxRate(doc, { from: "EUR", to: "GBP", rate: "0.85", date: "2026-03-31", note: "SYNTHETIC rate" }, T0).doc;
+}
+
+describe("committed v4 workspace fixture", () => {
+  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v4 fixture", async () => {
+    const master = await deriveMasterKey(V4_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
+    await writeFile(fixture("workspace-v4.hfw"), await encryptWorkspace(encodeDocument(await buildV4Document()), master));
+  });
+
+  it("exists and has production key settings", async () => {
+    expect(existsSync(fixture("workspace-v4.hfw"))).toBe(true);
+    const { header } = await open("workspace-v4.hfw", V4_PASSPHRASE);
+    expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
+  });
+
+  it("still opens with this build with its matches, choices and exchange rate intact", async () => {
+    const { decoded } = await open("workspace-v4.hfw", V4_PASSPHRASE);
+    expect(decoded).toMatchObject({ fromVersion: 4, migrated: false });
+    const doc = decoded.document;
+    expect(doc.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    const byId = new Map(doc.transactions.map((t) => [t.id as string, t]));
+    expect(doc.links).toHaveLength(1);
+    const link = doc.links[0];
+    expect(link).toMatchObject({ origin: "automatic", confirmed: true });
+    expect(link?.outIds.map((id) => byId.get(id)?.description)).toEqual(["SYNTHETIC CARD CO PAYMENT"]);
+    expect(link?.inIds.map((id) => byId.get(id)?.description)).toEqual(["PAYMENT RECEIVED - THANK YOU"]);
+    expect(doc.transactions.filter((t) => t.treatment !== null).map((t) => [t.description, t.treatment])).toEqual([["SYNTHETIC INTEREST", "income"]]);
+    expect(doc.dismissedMatches).toHaveLength(1);
+    expect(doc.dismissedMatches[0]?.ids.map((id) => byId.get(id)?.description).sort()).toEqual(["SYNTHETIC TO SAVINGS", "SYNTHETIC transfer in"]);
+    expect(doc.fxRates).toEqual([expect.objectContaining({ from: "EUR", to: "GBP", rate: "0.85", date: "2026-03-31", note: "SYNTHETIC rate" })]);
+    expect(doc.pdfLayouts).toHaveLength(1);
+    const json = JSON.stringify(doc);
+    expect(json).not.toContain("99994321");
+    expect(json).not.toContain("99990001");
   });
 });
