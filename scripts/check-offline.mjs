@@ -13,7 +13,7 @@
 // observation in tests/e2e (and the Windows trace required by S-02).
 import { fileURLToPath } from "node:url";
 import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
-import { extname, join, relative } from "node:path";
+import { extname, join, relative, sep } from "node:path";
 
 const OUT = fileURLToPath(new URL("../out/", import.meta.url));
 const ARTIFACTS = fileURLToPath(new URL("../artifacts/", import.meta.url));
@@ -25,6 +25,22 @@ const INERT = [
   { pattern: /^https:\/\/github\.com\/zloirock\/core-js(\/blob\/v[\d.]+\/LICENSE)?$/, reason: "core-js licence comment" },
   { pattern: /^https:\/\/(x|a@b|тест|a|a\/c%20d\?a=1&c=3|a#б)$/, reason: "core-js URL feature-detection test string (new URL(...) parse check), never fetched" },
   { pattern: /^http:\/\/n$/, reason: "Next.js placeholder base passed to new URL() when parsing a relative path, never fetched" },
+];
+
+/**
+ * Inert addresses inside the bundled pdf.js files (vendor/pdfjs/*). Each is
+ * text, never fetched: licence headers, XML/XFA/XMP namespace identifiers,
+ * placeholder bases passed to new URL() when checking whether a link in a
+ * PDF is absolute, and the "http://" prefix pdf.js adds to "www." links it
+ * displays (the app shows no links from PDFs). Scoped to those files only.
+ */
+const VENDOR_INERT = [
+  { file: /^vendor\/(pdfjs|tesseract)\//, pattern: /^http:\/\/www\.apache\.org\/licenses\/(LICENSE-2\.0)?$/, reason: "Apache-2.0 licence text of a bundled library" },
+  { file: /^vendor\/pdfjs\//, pattern: /^http:\/\/www\.w3\.org\/(1999\/xhtml|2000\/svg|1999\/XSL\/Transform|2000\/09\/xmldsig#?)$/, reason: "XML namespace identifier, never fetched" },
+  { file: /^vendor\/pdfjs\//, pattern: /^http:\/\/ns\.adobe\.com\/(xdp|xdp\/pdf|xfdf|xmpmeta)\/?$/, reason: "Adobe XDP/XFDF/XMP namespace identifier, never fetched" },
+  { file: /^vendor\/pdfjs\//, pattern: /^http:\/\/www\.xfa\.org\/schema\/[a-z-]+\/([\d.]+\/)?$/, reason: "XFA schema namespace identifier, never fetched (XFA is disabled)" },
+  { file: /^vendor\/pdfjs\//, pattern: /^https?:\/\/(example\.com|foo\.bar)$/, reason: "placeholder base for new URL() when testing whether a PDF link is absolute, never fetched" },
+  { file: /^vendor\/pdfjs\/pdf(\.worker)?\.min\.js$/, pattern: /^http:\/\/\$$/, reason: "start of the template `http://${…}` that prefixes www. links inside a PDF; the app never displays or opens PDF links" },
 ];
 
 const TEXT_EXTENSIONS = new Set([".html", ".js", ".mjs", ".css", ".txt", ".json", ".svg", ".webmanifest"]);
@@ -62,7 +78,7 @@ for await (const file of walk(OUT)) {
 
   for (const match of text.matchAll(URL_PATTERN)) {
     const url = match[0].replace(/[.`]+$/, "");
-    const rule = INERT.find((r) => r.pattern.test(url));
+    const rule = INERT.find((r) => r.pattern.test(url)) ?? VENDOR_INERT.find((r) => r.file.test(name.split(sep).join("/")) && r.pattern.test(url));
     if (rule) findings.push({ file: name, url, status: "inert", reason: rule.reason });
     else failures.push({ file: name, issue: `unrecognised URL: ${url}` });
   }

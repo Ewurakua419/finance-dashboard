@@ -154,13 +154,14 @@ describe("migrations (PRD §2.3)", () => {
     return doc;
   };
 
-  it("upgrades a real version-1 workspace to version 2 without changing existing data", () => {
+  it("upgrades a real version-1 workspace to the current version without changing existing data", () => {
     const original = v1();
     const result = migrateToCurrent(original);
     expect(result).toMatchObject({ fromVersion: 1, migrated: true });
     const upgraded = validateWorkspaceDocument(result.document);
-    expect(upgraded.schemaVersion).toBe(2);
+    expect(upgraded.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(upgraded.settings).toEqual({ autoLockMinutes: 10, importMode: "automatic" });
+    expect(upgraded.pdfLayouts).toEqual([]);
     expect(upgraded.accounts).toEqual([]);
     expect(upgraded.statements).toEqual([]);
     expect(upgraded.transactions).toEqual([]);

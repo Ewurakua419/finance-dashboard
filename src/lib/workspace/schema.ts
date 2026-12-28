@@ -3,6 +3,10 @@
  *  - Data version 1 (Phase 1): household, persons, settings, audit trail.
  *  - Data version 2 (Phase 2): accounts, statements, transactions, saved CSV
  *    layouts, the account-fingerprint key and the import-mode setting.
+ *  - Data version 3 (Phase 3): PDF statements: the identity read from each
+ *    statement, remembered account links (identity aliases), statement
+ *    summary fields with their source labels, PDF reading facts (pages,
+ *    scanned pages), expected card repayments, and saved PDF layouts.
  * Each version is reached from the previous one by a numbered migration
  * (./migrate.ts), never by silently changing an existing version.
  */
@@ -11,7 +15,7 @@ import type { Id } from "../ids";
 import type { CurrencyCode } from "../money";
 
 export const WORKSPACE_SCHEMA = "household-finance/workspace";
-export const CURRENT_SCHEMA_VERSION = 2;
+export const CURRENT_SCHEMA_VERSION = 3;
 
 export const AUTO_LOCK_DEFAULT_MINUTES = 10;
 export const AUTO_LOCK_MIN_MINUTES = 1;
@@ -24,6 +28,10 @@ export const MAX_ACCOUNTS = 2_000;
 export const MAX_STATEMENTS = 50_000;
 export const MAX_TRANSACTIONS = 2_000_000;
 export const MAX_CSV_LAYOUTS = 500;
+export const MAX_PDF_LAYOUTS = 500;
+export const MAX_IDENTITY_ALIASES = 50;
+export const MAX_STATEMENT_FIELDS = 60;
+export const MAX_PDF_LAYOUT_COLUMNS = 12;
 export const MAX_SKIPPED_ROWS_KEPT = 500;
 export const DESCRIPTION_MAX_LENGTH = 500;
 export const PROVIDER_MAX_LENGTH = 80;
@@ -118,14 +126,119 @@ export interface Account {
   readonly openedOn: LocalDate | null;
   readonly closedOn: LocalDate | null;
   readonly identity: AccountIdentity | null;
+  /**
+   * Other identities confirmed by the owner as this account (PRD §4.1
+   * "remember confirmed identity mappings"): e.g. a card statement that only
+   * prints a masked number, moved here once by the owner. Never shown in full.
+   */
+  readonly identityAliases: readonly AccountIdentity[];
   readonly origin: AccountOrigin;
   readonly createdAt: IsoInstant;
 }
 
 // ── Statements (Appendix A "Imports/statements", A.2 "Statement + checks") ───
 
-export type StatementFormat = "csv-template" | "csv-layout";
-export const STATEMENT_FORMATS: readonly StatementFormat[] = ["csv-template", "csv-layout"];
+export type StatementFormat = "csv-template" | "csv-layout" | "pdf";
+export const STATEMENT_FORMATS: readonly StatementFormat[] = ["csv-template", "csv-layout", "pdf"];
+
+/** What kind of statement a PDF is, from its own evidence; "unknown" is never guessed. */
+export type StatementKind = "deposit" | "card" | "unknown";
+export const STATEMENT_KINDS: readonly StatementKind[] = ["deposit", "card", "unknown"];
+
+/**
+ * A figure or date read from a statement's header or summary (PRD §4.2:
+ * "preserve original labels, date associations, signs, currency, source and
+ * confidence"). The label is the statement's own wording, e.g. "Balance on
+ * 01 March 2025" or "Payment to be credited by".
+ */
+export type StatementFieldKey =
+  | "period-start"
+  | "period-end"
+  | "statement-date"
+  | "opening-balance"
+  | "closing-balance"
+  | "money-in"
+  | "money-out"
+  | "previous-balance"
+  | "new-balance"
+  | "debits"
+  | "credits"
+  | "transaction-balance"
+  | "apr"
+  | "minimum-payment"
+  | "payment-due-date"
+  | "credit-limit"
+  | "available-credit"
+  | "scheduled-payment";
+export const STATEMENT_FIELD_KEYS: readonly StatementFieldKey[] = [
+  "period-start",
+  "period-end",
+  "statement-date",
+  "opening-balance",
+  "closing-balance",
+  "money-in",
+  "money-out",
+  "previous-balance",
+  "new-balance",
+  "debits",
+  "credits",
+  "transaction-balance",
+  "apr",
+  "minimum-payment",
+  "payment-due-date",
+  "credit-limit",
+  "available-credit",
+  "scheduled-payment",
+];
+
+export type StatementFieldValue =
+  /** Minor units as printed (magnitude), with the printed sign marker. */
+  | { readonly type: "money"; readonly minor: number; readonly marker: "CR" | "DR" | "minus" | null }
+  | { readonly type: "date"; readonly date: LocalDate }
+  /** A percentage as printed, e.g. "24.9". */
+  | { readonly type: "rate"; readonly percent: string }
+  /** Two or more different values were printed for the same label: none is chosen. */
+  | { readonly type: "conflict"; readonly count: number };
+
+export interface StatementField {
+  readonly key: StatementFieldKey;
+  readonly label: string;
+  readonly page: number | null;
+  readonly value: StatementFieldValue;
+}
+
+/** How a PDF statement was read (provenance and confidence, PRD §4.1). */
+export interface PdfFacts {
+  readonly pages: number;
+  /** Pages with no text layer that were read with local text recognition. */
+  readonly ocrPages: number;
+  /** Mean recognition confidence (0–100) over recognised words, or null. */
+  readonly ocrConfidence: number | null;
+  readonly kind: StatementKind;
+  /** Bank or provider named by the statement, or null if not recognised. */
+  readonly provider: string | null;
+  /** Masked account evidence as printed, e.g. "••1234" (never the full number). */
+  readonly maskedNumber: string | null;
+}
+
+/** How a card repayment is described by the issuer (PRD §5). */
+export type RepaymentBasis = "full" | "minimum" | "fixed" | "unknown";
+export const REPAYMENT_BASES: readonly RepaymentBasis[] = ["full", "minimum", "fixed", "unknown"];
+
+/**
+ * A card statement's notice of a scheduled direct debit from a nominated
+ * account. Recorded as anticipated only: never a ledger transaction, never
+ * repeated when the statement is re-imported. Matching to the actual payment
+ * comes with reconciliation.
+ */
+export interface ExpectedRepayment {
+  readonly amount: number;
+  readonly date: LocalDate | null;
+  /** Last four digits of the paying account if the statement prints them. */
+  readonly fromAccountLast4: string | null;
+  readonly basis: RepaymentBasis;
+  readonly label: string;
+}
 
 /** How the statement's account was decided, shown to the owner. */
 export type AccountMatch =
@@ -134,10 +247,12 @@ export type AccountMatch =
   | "nickname"
   | "created-from-number"
   | "created-from-template"
+  | "remembered"
   | "unassigned";
 export const ACCOUNT_MATCHES: readonly AccountMatch[] = [
   "chosen",
   "account-number",
+  "remembered",
   "nickname",
   "created-from-number",
   "created-from-template",
@@ -172,7 +287,7 @@ export interface Statement {
   /** SHA-256 of the exact file bytes; the same file is never imported twice. */
   readonly fileSha256: string;
   readonly format: StatementFormat;
-  /** Saved or built-in CSV layout used, if any. */
+  /** Saved or built-in CSV or PDF layout used, if any. */
   readonly layoutId: string | null;
   readonly parserVersion: number;
   readonly currency: CurrencyCode;
@@ -183,6 +298,13 @@ export interface Statement {
   /** Rows that could not be used, with plain reasons (first 500 kept). */
   readonly skippedRows: readonly SkippedRow[];
   readonly skippedRowCount: number;
+  /** Identity read from the file (keyed fingerprint + last four), used to remember account links. */
+  readonly identity: AccountIdentity | null;
+  /** Header and summary figures with their source labels (PDF statements). */
+  readonly fields: readonly StatementField[];
+  /** PDF reading facts; null for CSV files. */
+  readonly pdf: PdfFacts | null;
+  readonly expectedRepayment: ExpectedRepayment | null;
 }
 
 // ── Transactions (Appendix A "Transaction ledger", A.2 "Transaction + parts") ─
@@ -263,6 +385,32 @@ export interface CsvLayout {
   readonly createdAt: IsoInstant;
 }
 
+// ── Saved PDF layouts (§4.1 "configurable/adaptive local layouts") ───────────
+
+export type PdfColumnRole = "date" | "postedDate" | "description" | "typeCode" | "moneyIn" | "moneyOut" | "amount" | "balance" | "ignore";
+export const PDF_COLUMN_ROLES: readonly PdfColumnRole[] = ["date", "postedDate", "description", "typeCode", "moneyIn", "moneyOut", "amount", "balance", "ignore"];
+
+/** A column band across the page, in ten-thousandths of the page width (exact integers). */
+export interface PdfLayoutColumn {
+  readonly role: PdfColumnRole;
+  readonly from: number;
+  readonly to: number;
+}
+
+export interface PdfLayout {
+  readonly id: string;
+  readonly name: string;
+  readonly provider: string | null;
+  /** Normalised text of the column-heading line, used to recognise the layout; "" when there is none. */
+  readonly headerSignature: string;
+  readonly columns: readonly PdfLayoutColumn[];
+  readonly kind: Exclude<StatementKind, "unknown">;
+  readonly amountSign: CsvAmountSign;
+  readonly dateOrder: CsvDateOrder;
+  readonly decimalSeparator: "." | ",";
+  readonly createdAt: IsoInstant;
+}
+
 export type AuditAction =
   | "workspace.created"
   | "workspace.opened"
@@ -338,5 +486,6 @@ export interface WorkspaceDocument {
   readonly statements: readonly Statement[];
   readonly transactions: readonly Transaction[];
   readonly csvLayouts: readonly CsvLayout[];
+  readonly pdfLayouts: readonly PdfLayout[];
   readonly audit: readonly AuditEntry[];
 }

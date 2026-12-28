@@ -68,9 +68,12 @@ Regenerate after every dependency change and review it as part of the release ga
 | Packages without an integrity hash | ${missingIntegrity.length} |
 | \`npm audit\` | ${auditLine} |
 
-Development packages (build tools, linters, test runners) never ship to the owner. Only code reachable from
-\`next\`, \`react\` and \`react-dom\` is bundled into \`out/\`, and the build's offline check
-(\`scripts/check-offline.mjs\`) scans that output.
+Development packages (build tools, linters, test runners) never ship to the owner. Two kinds of runtime code reach
+\`out/\`: code reachable from \`next\`, \`react\` and \`react-dom\`, which is bundled; and the PDF reader and the local
+text-recognition engine, which \`scripts/vendor-assets.mjs\` copies unchanged (minus source maps) from
+\`pdfjs-dist\`, \`tesseract.js\`, \`tesseract.js-core\` and \`@tesseract.js-data/eng\` into \`out/vendor/\` with a
+\`manifest.json\` of SHA-256 hashes. The app loads them only from its own files. The build's offline check
+(\`scripts/check-offline.mjs\`) scans all of \`out/\`, vendored files included.
 
 The "non-dev" count is an upper bound. It includes \`sharp\` and the \`@img/*\` packages (the only LGPL-licensed
 entries): these are Next.js's optional image optimiser, native binaries that run only on the build machine. They are

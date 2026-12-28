@@ -34,8 +34,27 @@ export function migrateV1ToV2(document: Record<string, unknown>): Record<string,
   };
 }
 
+const records = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const withFields = (value: unknown, fields: Record<string, unknown>): unknown =>
+  typeof value === "object" && value !== null && !Array.isArray(value) ? { ...value, ...fields } : value;
+
+/**
+ * Version 2 → 3 (Phase 3, PDF statements): every account gets an empty list
+ * of remembered identities; every existing (CSV) statement gets "no identity
+ * recorded, no summary fields, not a PDF, no expected repayment"; and an empty
+ * saved-PDF-layout list is added. Existing values are never changed. A
+ * non-list (invalid) value is left for validation to reject.
+ */
+export function migrateV2ToV3(document: Record<string, unknown>): Record<string, unknown> {
+  const accounts = Array.isArray(document.accounts) ? records(document.accounts).map((a) => withFields(a, { identityAliases: [] })) : document.accounts;
+  const statements = Array.isArray(document.statements)
+    ? records(document.statements).map((s) => withFields(s, { identity: null, fields: [], pdf: null, expectedRepayment: null }))
+    : document.statements;
+  return { ...document, schemaVersion: 3, accounts, statements, pdfLayouts: [] };
+}
+
 /** Registry keyed by the version a migration upgrades FROM. */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2 };
+export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: migrateV2ToV3 };
 
 export class NewerWorkspaceError extends Error {
   constructor(readonly version: number) {

@@ -19,6 +19,10 @@ src/lib/            Pure TypeScript domain code: no React. The single calculatio
   crypto/           Workspace file format: header, key derivation, AES-256-GCM, bounded gzip.
   passphrase/       Passphrase strength rules (12+ characters, common-password and pattern checks).
   workspace/        Workspace document schema, strict validator, migrations, pure edit functions.
+  ledger/           Accounts, people, statement import pipeline, duplicates, checks, ledger (Phase 2+).
+  csv/              Bounded CSV decoding, parsing and safe writing (Phase 2).
+  pdf/              PDF statements (Phase 3): text extraction (engine), lines and cells, table and
+                    summary reading, saved PDF layouts, the redacted layout report, the browser loader.
   storage/          FileGateway boundary and its browser implementation (the only file I/O).
   session/          Session controller: create, save, open, lock, unlock; status text; messages.
   release.ts        Release status (TEST ONLY until security gates pass).
@@ -27,7 +31,8 @@ tests/unit/         Configuration, security-setting and format-compatibility tes
 tests/fixtures/     Committed SYNTHETIC workspace files that every future build must still open.
 tests/support/      Test doubles (in-memory FileGateway with fault injection, manual clock).
 tests/synthetic/    Synthetic fixture generators (never shipped).
-scripts/            Build steps (CSP, offline check, fingerprint, inventory) and dev-only tools.
+scripts/            Build steps (vendor copy, CSP, offline check, fingerprint, inventory) and dev-only tools.
+public/vendor/      Generated (gitignored): pdf.js and the text-recognition engine copied from node_modules.
 docs/               Architecture, threat model, inventory, validation, phase reports.
 ```
 
@@ -125,7 +130,7 @@ The app's own statement-data template (`src/lib/ledger/template.ts`, version 1) 
 Every row of every file is stored. Within one account, rows are compared by date, amount and normalised description. A later statement's rows are linked (`duplicateOf`) to matching rows already shown, up to the number of matches, so two genuine identical payments in one statement both stay. Links are recomputed from scratch after every import, deletion or move, so deleting the earlier file brings its twins back. Statements are taken in import order (a stable sort on import time, then the order they were added); an earlier ID tiebreak made batch results depend on random IDs and was removed. Hidden rows are excluded from totals and can be shown on the Transactions screen.
 
 ### D21. Imported rows are evidence
-Imported transactions are never edited and can't be deleted one by one. Removing them means deleting the whole statement, which keeps the statement checks honest (§4.6). Manual transactions can be added, with a warning when the same account already has one on that date for that amount, and deleted. Statement checks (`src/lib/ledger/checks.ts`) compare money in, money out, the closing balance and the running balance separately. A check whose inputs the file didn't give is "not available", never a pass. Credit cards, loans and mortgages use the amount-owed convention. The full reconciliation view is Phase 4; Phase 3 is PDF import (order changed by the owner on 26/12/2026).
+Imported transactions are never edited and can't be deleted one by one. Removing them means deleting the whole statement, which keeps the statement checks honest (§4.6). Manual transactions can be added, with a warning when the same account already has one on that date for that amount, and deleted. Statement checks (`src/lib/ledger/checks.ts`) compare money in, money out, the closing balance and the running balance separately. A check whose inputs the file didn't give is "not available", never a pass. Credit cards, loans and mortgages use the amount-owed convention. The full reconciliation view is Phase 4; Phase 3 is PDF import (order changed by the owner on 26/12/2026). The running-balance check follows the printed balances in date order, carrying rows that print none (HSBC prints one a day) and starting from the opening balance.
 
 ### D22. Undo
 `SessionController.apply(label, change)` applies a pure document change and keeps up to 20 earlier versions in memory. `undo()` puts back the records and settings, but keeps the audit trail append-only (it adds "Undid: …") and keeps the save details, so undoing after a save never rewinds the save history. Locking drops the undo history, because undo copies are decrypted data.
@@ -133,10 +138,35 @@ Imported transactions are never edited and can't be deleted one by one. Removing
 ### D23. iCloud development folders
 The project folder is in iCloud Drive. iCloud skips names ending in `.nosync`, so `node_modules` and `.next` are symlinks to `node_modules.nosync` and `.next.nosync` (`scripts/icloud-nosync.mjs`, run by `npm run setup`). Without this, iCloud created `routes.d 2.ts` duplicates inside `.next` and the typecheck hung on one that iCloud had evicted from the disk. Next.js's `distDir` option is not a fix: with static export it moves the exported app, not the build cache. On Windows and outside iCloud the script does nothing.
 
+### D24. PDF engine: pdf.js and local text recognition, loaded from the app's own files
+PDFs are read with Mozilla pdf.js (`pdfjs-dist` 6.5.438, newer than the 6.2.108 fix for CVE-2026-16633 and well past the 5.6.205 the PRD flagged). Scanned pages are read with tesseract.js 7 (WebAssembly) and the bundled English model (`@tesseract.js-data/eng`, best-int). Neither is bundled by Next.js. `scripts/vendor-assets.mjs` runs before every `dev` and `build` and copies the needed files into `public/vendor/` (gitignored), so they end up in `out/vendor/`. It renames `.mjs` to `.js` (some servers send the wrong type for `.mjs`), strips source maps, and replaces every built-in CDN default with the inert `/vendor/not-configured/`. It also writes `manifest.json` with each file's source and output SHA-256. The app imports them at run time with `import(/* webpackIgnore */ url)` from `/vendor/...` only, and only when a PDF is chosen (`src/lib/pdf/browser.ts`). The recognition engine starts on the first scanned page and stops after a minute idle. Its worker comes from the app's own file (`workerBlobURL: false`), and its language data is never cached elsewhere (`cacheMethod: "none"`). Statements are never sent to Claude or any other service: the owner's request to "read the text of images" is met entirely on the computer.
+
+### D25. CSP for WebAssembly
+`script-src` gains `'wasm-unsafe-eval'`. It allows compiling WebAssembly, which text recognition needs, and does not allow `eval`, `new Function` or string timers (still blocked and tested). `worker-src` is now `'self'` only (blob: workers removed), so every worker is a fingerprinted file from the bundle. `tauri.conf.json` carries the same policy (unit-tested).
+
+### D26. Extraction is bounded and hostile-file safe
+`extractPdf` (`src/lib/pdf/engine.ts`) takes a copy of the bytes. Limits: 30 MB, 100 pages, 20,000 text items a page, 2,000 characters an item, 30 recognised pages, and 3 minutes per file. It sets `disableFontFace`, no system fonts and no XFA, and drops control and direction-override characters. Sideways text (margin codes) is skipped. Every failure becomes a plain "unreadable" result. Passwords are asked for when needed, used for that one read, held only in the dialog's state, and never stored. The engine is pure apart from pdf.js, so tests run it with the Node build and with a fake for limits.
+
+### D27. Reading statements by meaning, not by bank
+`readPdfStatement` (`src/lib/pdf/statement.ts`) works on positioned text only. Lines come from vertical overlap; cells come from gaps wider than 0.8× the text height. The transaction table is found from heading words (`vocabulary.ts`; headings over two lines are joined, merged heading cells are split). Values go to columns by alignment: numbers by right edge, text by left edge. Wrapped rows are joined, with "amount on the first line" or "amount on the last line" decided by evidence across the whole statement. Carried-forward dates are filled in. Brought/carried-forward and total rows are kept as evidence, never transactions. Summary fields come only from lines outside the table, keep their printed label and page, and become a "conflict" when the statement prints two different values. Years come only from the statement's own period or statement date (window: 62 days before to 31 days after); otherwise the row is refused with a reason, never guessed. A statement with no year evidence at all is reported as unreadable, not sent to column matching that can't help. The sign of a single Amount column is confirmed by the running balances. Cards use the amount-owed convention (CR is a credit). A leading CR/DR is a type code only when the row's direction agrees. Recognised words below 45% confidence are not trusted for amounts. Stored labels can never carry a run of six or more digits, so an account number on the same line can't leak into the workspace.
+
+### D28. Account identity on PDFs; remembered identities
+The statement's own number is read only from short header-label cells ("Account number", "Card number", "Card ending"), so a sentence about the nominated account ("…from your account ending 9911") is never taken as the statement's own. Two different own numbers mean none is used. When the owner files a statement under an account, by choosing it at import or moving it later, its number is remembered as an alias of that account (`identityAliases`, max 50), so the next statement matches as "remembered". Another account's own number is never taken over. The owner's latest choice moves an alias, and an alias that becomes the account's own number is dropped. The product name is used only to name a new account, never to match one (PRD §4.2).
+
+### D29. Saved PDF layouts and the correction screen
+When no heading is recognised, the owner matches the columns once on the correction screen (`PdfLayoutDialog`). It shows column bands with suggested roles, a heading row (by default the line above the first transaction when its words are unknown), the statement kind, the sign and the date order, plus a live trial read. The layout is saved in the workspace (`pdfLayouts`, in page-width units 0–10,000) and recognised next time by its heading, or by the bank for headerless layouts.
+
+### D30. Redacted layout report
+For tuning the reader on real statements without sharing them: every digit becomes 9 and every word outside a fixed statement vocabulary becomes X's of the same length. Positions and the reader's conclusions are kept; the file name is left out. The owner sees the whole report before saving it to their own computer, and decides whether to send it (`src/lib/pdf/layout-report.ts`).
+
+### D31. Data version 3 (Phase 3)
+Accounts gain `identityAliases`. Statements gain `identity`, `fields` (labelled summary values), `pdf` (pages, recognised pages, mean confidence, kind, bank, masked number) and `expectedRepayment` (a card's scheduled debit, kept as an expectation only, never a transaction). The workspace gains `pdfLayouts`, and `StatementFormat` gains `pdf`. `migrateV2ToV3` adds empty values only. `workspace-v2.hfw` is now frozen; `workspace-v3.hfw` is the current fixture, with a PDF statement read through a saved layout and a remembered identity.
+
 ## Build pipeline
 
 `npm run build` runs:
 
+0. `scripts/vendor-assets.mjs`: copy pdf.js and the text-recognition engine into `public/vendor/` (D24)
 1. `next build`: static export to `out/`, telemetry disabled
 2. `scripts/apply-csp.mjs`: per-page CSP; fails on inline styles or handlers
 3. `scripts/check-offline.mjs`: fails on any non-inert URL, off-origin attribute or source map; writes `artifacts/offline-check.json`

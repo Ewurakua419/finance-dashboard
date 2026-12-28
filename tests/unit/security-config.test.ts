@@ -21,11 +21,21 @@ function parsePolicy(policy: string): Map<string, string[]> {
 const TAURI_EXTRAS: Record<string, string[]> = { "connect-src": ["ipc:", "http://ipc.localhost"] };
 
 describe("content security policy configuration", () => {
-  it("never allows unsafe-inline, unsafe-eval or wildcard sources", () => {
+  it("never allows unsafe-inline, unsafe-eval, blob: workers or wildcard sources", () => {
     const policy = buildPolicy(["abc="]);
-    expect(policy).not.toMatch(/unsafe-inline|unsafe-eval|unsafe-hashes|\*/);
-    expect(policy).toContain("script-src 'self' 'sha256-abc='");
+    expect(policy).not.toMatch(/'unsafe-inline'|'unsafe-eval'|'unsafe-hashes'|\*/);
+    expect(policy).toContain("script-src 'self' 'wasm-unsafe-eval' 'sha256-abc='");
     expect(parsePolicy(policy).get("default-src")).toEqual(["'none'"]);
+    expect(parsePolicy(policy).get("worker-src")).toEqual(["'self'"]);
+    expect(parsePolicy(policy).get("connect-src")).toEqual(["'self'"]);
+  });
+
+  it("allows WebAssembly compilation only for scripts, never JavaScript eval (Phase 3 OCR)", () => {
+    const parsed = parsePolicy(buildPolicy());
+    for (const [name, values] of parsed) {
+      if (values.includes("'wasm-unsafe-eval'")) expect(name).toBe("script-src");
+    }
+    expect(parsed.get("script-src")).toEqual(["'self'", "'wasm-unsafe-eval'"]);
   });
 
   it("the Tauri shell enforces the same policy as the browser build", () => {

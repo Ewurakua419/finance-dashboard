@@ -6,6 +6,8 @@ node_modules.nosync/
 .next
 .next.nosync/
 out/
+# Bundled PDF reader and text-recognition files, copied from node_modules at build time
+public/vendor/
 next-env.d.ts
 
 # Build fingerprints and test output

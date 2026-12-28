@@ -4,16 +4,20 @@
  * still open them with the production key settings, so a change to the
  * cipher, header, schema or migrations can never strand existing files.
  *
- *  - workspace-v1.hfw: data version 1 (Phase 1 format). FROZEN: current
- *    builds write version 2, so there is no regenerator for it. It must open
- *    through the v1 → v2 migration.
+ *  - workspace-v1.hfw: data version 1 (Phase 1 format). FROZEN. It must open
+ *    through the v1 → v2 → v3 migrations.
  *  - workspace-v2.hfw: data version 2 (Phase 2), with synthetic people,
- *    accounts, an imported statement and a manual transaction. To regenerate
- *    it (only when deliberately starting a new fixture generation, never to
- *    "fix" a failing test):
+ *    accounts, an imported CSV statement and a manual transaction. FROZEN
+ *    since Phase 3 (current builds write version 3). It must open through the
+ *    v2 → v3 migration with every record intact.
+ *  - workspace-v3.hfw: data version 3 (Phase 3): the v2 content plus an
+ *    imported PDF statement read through a saved PDF layout, and an account
+ *    that remembers a second identity. To regenerate it (only when
+ *    deliberately starting a new fixture generation, never to "fix" a failing
+ *    test):
  *      UPDATE_WORKSPACE_FIXTURE=1 npx vitest run tests/unit/workspace-fixture.test.ts
  *
- * Both fixtures are SYNTHETIC: no real household data.
+ * Every fixture is SYNTHETIC: no real household data.
  */
 import { existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
@@ -30,12 +34,17 @@ import {
   parseHeader,
 } from "@/lib/crypto/workspace-cipher";
 import { accountIdentity, addAccount, addManualTransaction, addPerson, identityFor, importStatements, readStatementFile } from "@/lib/ledger";
-import { createWorkspaceDocument, decodeDocument, encodeDocument, setAutoLockMinutes } from "@/lib/workspace";
+import { savePdfLayout } from "@/lib/pdf";
+import { CURRENT_SCHEMA_VERSION, createWorkspaceDocument, decodeDocument, encodeDocument, setAutoLockMinutes } from "@/lib/workspace";
+import { layoutFromPreview, nodePdfReader } from "../support/pdf";
+import { statement } from "../synthetic/csv-statements";
+import { foreignHeadingPdf } from "../synthetic/pdf-statements";
 
 const fixture = (name: string) => fileURLToPath(new URL(`../fixtures/${name}`, import.meta.url));
 /** Synthetic passphrases for the synthetic fixtures. Not secrets. */
 const V1_PASSPHRASE = "SYNTHETIC fixture passphrase v1";
 const V2_PASSPHRASE = "SYNTHETIC fixture passphrase v2";
+const V3_PASSPHRASE = "SYNTHETIC fixture passphrase v3";
 
 async function open(name: string, passphrase: string) {
   const bytes = toBytes(await readFile(fixture(name)));
@@ -52,11 +61,12 @@ describe("committed v1 workspace fixture (frozen)", () => {
     expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
   });
 
-  it("opens through the v1 → v2 upgrade with its synthetic content unchanged", async () => {
+  it("opens through the v1 → v2 → v3 upgrades with its synthetic content unchanged", async () => {
     const { decoded } = await open("workspace-v1.hfw", V1_PASSPHRASE);
     expect(decoded).toMatchObject({ fromVersion: 1, migrated: true });
     const doc = decoded.document;
-    expect(doc.schemaVersion).toBe(2);
+    expect(doc.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    expect(doc.pdfLayouts).toEqual([]);
     expect(doc.household.id).toMatch(/^hh_/);
     expect(doc.household.nickname).toBe("SYNTHETIC Fixture household (v1)");
     expect(doc.household.createdAt).toBe("2026-12-26T09:00:00.000Z");
@@ -79,7 +89,8 @@ const V2_STATEMENT_CSV = [
   ",,,,,,,,,,,,20/03/2026,,SYNTHETIC ENERGY LTD,,500.00,1950.50,DD,,2",
 ].join("\r\n");
 
-async function buildV2Document() {
+/** The Phase 2 content: people, an imported CSV statement, a manual account and transaction. */
+async function buildBaseDocument() {
   let doc = createWorkspaceDocument("SYNTHETIC Fixture household (v2)", T0);
   doc = setAutoLockMinutes(doc, 20, T0);
   const a = addPerson(doc, { nickname: "SYNTHETIC Adult A", role: "adult" }, T0);
@@ -113,22 +124,22 @@ async function buildV2Document() {
   return addManualTransaction(savings.doc, manual, T0).doc;
 }
 
-describe("committed v2 workspace fixture", () => {
-  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v2 fixture", async () => {
-    const master = await deriveMasterKey(V2_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
-    await writeFile(fixture("workspace-v2.hfw"), await encryptWorkspace(encodeDocument(await buildV2Document()), master));
-  });
-
+describe("committed v2 workspace fixture (frozen)", () => {
   it("exists and has production key settings", async () => {
     expect(existsSync(fixture("workspace-v2.hfw"))).toBe(true);
     const { header } = await open("workspace-v2.hfw", V2_PASSPHRASE);
     expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
   });
 
-  it("still opens with this build with its synthetic records intact", async () => {
+  it("opens through the v2 → v3 upgrade with its synthetic records intact", async () => {
     const { decoded } = await open("workspace-v2.hfw", V2_PASSPHRASE);
-    expect(decoded).toMatchObject({ fromVersion: 2, migrated: false });
+    expect(decoded).toMatchObject({ fromVersion: 2, migrated: true });
     const doc = decoded.document;
+    expect(doc.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
+    // Version 3 additions start empty: nothing is invented for old records.
+    expect(doc.pdfLayouts).toEqual([]);
+    expect(doc.accounts.map((a) => a.identityAliases)).toEqual([[], []]);
+    expect(doc.statements[0]).toMatchObject({ identity: null, fields: [], pdf: null, expectedRepayment: null });
     expect(doc.household.nickname).toBe("SYNTHETIC Fixture household (v2)");
     expect(doc.persons.map((p) => p.nickname)).toEqual(["SYNTHETIC Adult A", "SYNTHETIC Adult B"]);
     expect(doc.accounts.map((a) => [a.nickname, a.type, a.identity?.last4, a.origin])).toEqual([
@@ -152,5 +163,61 @@ describe("committed v2 workspace fixture", () => {
     const json = JSON.stringify(doc);
     expect(json).not.toContain("99990001");
     expect(json).not.toContain("99990002");
+  });
+});
+
+/** Phase 3 additions on top of the Phase 2 content. */
+async function buildV3Document() {
+  let doc = await buildBaseDocument();
+  const s = statement({ seed: 404, transactionCount: 6 });
+  const bytes = foreignHeadingPdf(s, "99993517");
+  const first = await readStatementFile(doc, "SYNTHETIC-kredit-2026.pdf", bytes, { pdfReader: nodePdfReader });
+  if (first.outcome.kind !== "needs-pdf-layout") throw new Error(`expected the layout screen, got ${first.outcome.kind}`);
+  const layout = layoutFromPreview(first.outcome.preview, { name: "SYNTHETIC Kreditbank" }, T0);
+  doc = savePdfLayout(doc, layout, T0);
+  const read = await readStatementFile(doc, first.fileName, bytes, { pdfPages: first.outcome.pdf.pages, pdfLayout: layout });
+  if (read.outcome.kind !== "parsed") throw new Error(`fixture PDF did not parse: ${read.outcome.kind}`);
+  const parsed = read.outcome.parsed;
+  // The owner files it under the savings account, which then remembers ••3517.
+  const savings = doc.accounts.find((a) => a.nickname === "SYNTHETIC Savings");
+  if (!savings) throw new Error("fixture setup failed");
+  return importStatements(doc, [{ fileName: read.fileName, sha256: read.sha256, parsed, identity: await identityFor(doc, parsed), chosenAccountId: savings.id }], T0).doc;
+}
+
+describe("committed v3 workspace fixture", () => {
+  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v3 fixture", async () => {
+    const master = await deriveMasterKey(V3_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
+    await writeFile(fixture("workspace-v3.hfw"), await encryptWorkspace(encodeDocument(await buildV3Document()), master));
+  });
+
+  it("exists and has production key settings", async () => {
+    expect(existsSync(fixture("workspace-v3.hfw"))).toBe(true);
+    const { header } = await open("workspace-v3.hfw", V3_PASSPHRASE);
+    expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
+  });
+
+  it("still opens with this build with its PDF statement, saved layout and remembered identity intact", async () => {
+    const { decoded } = await open("workspace-v3.hfw", V3_PASSPHRASE);
+    expect(decoded).toMatchObject({ fromVersion: 3, migrated: false });
+    const doc = decoded.document;
+    expect(doc.pdfLayouts).toHaveLength(1);
+    const layout = doc.pdfLayouts[0];
+    expect(layout).toMatchObject({ name: "SYNTHETIC Kreditbank", kind: "deposit", decimalSeparator: "." });
+    expect(layout?.headerSignature).toContain("buchungstag");
+    expect(layout?.columns.map((c) => c.role)).toEqual(["date", "description", "amount", "balance"]);
+
+    const savings = doc.accounts.find((a) => a.nickname === "SYNTHETIC Savings");
+    expect(savings?.identityAliases.map((a) => a.last4)).toEqual(["3517"]);
+    const pdfStatement = doc.statements.find((st) => st.format === "pdf");
+    expect(pdfStatement).toMatchObject({
+      fileName: "SYNTHETIC-kredit-2026.pdf",
+      layoutId: layout?.id,
+      accountId: savings?.id,
+      accountMatch: "chosen",
+      pdf: { pages: 1, ocrPages: 0, ocrConfidence: null, kind: "deposit", maskedNumber: "••3517" },
+    });
+    expect(pdfStatement?.identity?.last4).toBe("3517");
+    expect(doc.transactions.filter((t) => t.statementId === pdfStatement?.id)).toHaveLength(6);
+    expect(JSON.stringify(doc)).not.toContain("99993517");
   });
 });

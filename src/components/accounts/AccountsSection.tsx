@@ -252,6 +252,7 @@ export function AccountsSection({ session }: { session: OpenSnapshot }) {
                         {a.currency}
                         {!a.inHousehold && " · outside the household"}
                         {a.origin === "import" && " · created from a statement"}
+                        {a.identityAliases.length > 0 && ` · also recognises ${a.identityAliases.map((x) => `••${x.last4}`).join(", ")}`}
                       </div>
                     </td>
                     <td>{ACCOUNT_TYPE_LABELS[a.type]}</td>

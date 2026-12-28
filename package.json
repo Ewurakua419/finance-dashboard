@@ -11,8 +11,8 @@
   "scripts": {
     "setup": "npm ci && node scripts/icloud-nosync.mjs",
     "icloud:nosync": "node scripts/icloud-nosync.mjs",
-    "dev": "node scripts/next.mjs dev",
-    "build": "node scripts/next.mjs build && node scripts/apply-csp.mjs && node scripts/check-offline.mjs && node scripts/fingerprint.mjs",
+    "dev": "node scripts/vendor-assets.mjs && node scripts/next.mjs dev",
+    "build": "node scripts/vendor-assets.mjs && node scripts/next.mjs build && node scripts/apply-csp.mjs && node scripts/check-offline.mjs && node scripts/fingerprint.mjs",
     "build:repro": "node scripts/check-reproducible.mjs",
     "serve:out": "node scripts/serve-out.mjs",
     "typecheck": "tsc --noEmit",
@@ -24,14 +24,21 @@
     "deps:inventory": "node scripts/dependency-inventory.mjs",
     "verify": "npm run typecheck && npm run lint && npm run test && npm run test:tz && npm run build && npm run test:e2e",
     "tauri": "tauri",
-    "test:tz": "node scripts/test-timezones.mjs"
+    "test:tz": "node scripts/test-timezones.mjs",
+    "vendor": "node scripts/vendor-assets.mjs",
+    "synthetic:pdfs": "node scripts/synthetic-pdfs.mjs"
   },
   "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
     "next": "16.5.3",
+    "pdfjs-dist": "6.5.438",
     "react": "19.3.1",
-    "react-dom": "19.3.1"
+    "react-dom": "19.3.1",
+    "tesseract.js": "7.0.0",
+    "tesseract.js-core": "7.0.0"
   },
   "devDependencies": {
+    "@napi-rs/canvas": "1.2.1",
     "@playwright/test": "1.66.1",
     "@tauri-apps/cli": "2.13.1",
     "@types/node": "24.19.5",

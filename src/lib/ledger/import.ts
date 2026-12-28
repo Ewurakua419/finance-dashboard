@@ -1,5 +1,5 @@
 /**
- * Statement import (PRD §4.1, §4.4): read files, identify the account, add
+ * Statement import (PRD §4.1, §4.4): read PDF and CSV files, identify the account, add
  * usable rows, and report a result per file. One bad file never blocks the
  * others. Exact re-imports add nothing; overlapping files don't multiply rows
  * (see ./duplicates.ts).
@@ -14,22 +14,35 @@ import { decodeText, NotTextError } from "../csv/decode";
 import { newId, type Id } from "../ids";
 import { appendAudit } from "../workspace";
 import type { Account, AccountIdentity, AccountMatch, Statement, Transaction, WorkspaceDocument } from "../workspace/schema";
-import { accountLabel, addAccount } from "./accounts";
+import { accountLabel, accountWithFingerprint, addAccount, rememberIdentities } from "./accounts";
 import { recomputeDuplicates } from "./duplicates";
 import { accountIdentity, maskedNumber } from "./identity";
 import { parseWithLayout, previewCsv, recogniseLayout, type CsvPreview, type KnownLayout } from "./layouts";
 import { StatementFileError, type ParsedStatement } from "./parsed";
 import { looksLikeTemplate, parseTemplate } from "./template";
 import { ValueError } from "./values";
+import type { ExtractOptions, ExtractResult } from "../pdf/engine";
+import { MAX_PDF_BYTES, type PageText } from "../pdf/model";
+import type { PdfPreview } from "../pdf/pdf-layouts";
+import { readPdfStatement, type PdfDiagnostics } from "../pdf/statement";
+import type { PdfLayout } from "../workspace/schema";
 
 export const MAX_FILES_PER_BATCH = 100;
-export const ACCEPTED_EXTENSIONS = [".csv", ".txt"] as const;
+export const ACCEPTED_EXTENSIONS = [".pdf", ".csv", ".txt"] as const;
+
+/** The PDF text kept in memory while a file is staged (for corrections and the layout report). Never saved. */
+export interface PdfText {
+  readonly pages: readonly PageText[];
+  readonly diagnostics: PdfDiagnostics;
+}
 
 /** Result of reading one file, before anything is added to the workspace. */
 export type ReadOutcome =
-  | { readonly kind: "parsed"; readonly parsed: ParsedStatement; readonly layout: KnownLayout | null }
+  | { readonly kind: "parsed"; readonly parsed: ParsedStatement; readonly layout: KnownLayout | null; readonly pdf: PdfText | null }
   | { readonly kind: "blank-template" }
   | { readonly kind: "needs-layout"; readonly preview: CsvPreview; readonly rows: readonly CsvRow[] }
+  | { readonly kind: "needs-pdf-layout"; readonly preview: PdfPreview; readonly reason: string; readonly provider: string | null; readonly pdf: PdfText }
+  | { readonly kind: "needs-password"; readonly incorrect: boolean }
   | { readonly kind: "unreadable"; readonly message: string };
 
 export interface ReadFile {
@@ -38,41 +51,81 @@ export interface ReadFile {
   readonly outcome: ReadOutcome;
 }
 
+/** Extracts positioned text from PDF bytes (pdf.js + local OCR in the app; the Node build in tests). */
+export type PdfReader = (bytes: Uint8Array, options: Pick<ExtractOptions, "password" | "onProgress">) => Promise<ExtractResult>;
+
+export interface ReadOptions {
+  /** CSV: read with this layout instead of recognising one. */
+  readonly layout?: KnownLayout | null;
+  /** PDF: how to extract text. Without it, PDFs are reported as unreadable. */
+  readonly pdfReader?: PdfReader | null;
+  /** PDF: password typed by the owner for this file only; never stored. */
+  readonly password?: string;
+  /** PDF: read with this saved layout regardless of recognition. */
+  readonly pdfLayout?: PdfLayout | null;
+  /** PDF: text already extracted (re-reading after a correction without re-running OCR). */
+  readonly pdfPages?: readonly PageText[];
+  readonly onProgress?: (message: string) => void;
+}
+
 const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46]; // %PDF
 
+/** True when the bytes start like a PDF (within the first 1 KB, as the PDF spec allows). */
+export function isPdf(bytes: Uint8Array): boolean {
+  const limit = Math.min(bytes.length - 4, 1024);
+  for (let i = 0; i <= limit; i++) {
+    if (PDF_MAGIC.every((b, k) => bytes[i + k] === b)) return true;
+  }
+  return false;
+}
+
 /** Read one file's bytes. Never throws for bad content: returns "unreadable" with a plain message. */
-export async function readStatementFile(
-  doc: WorkspaceDocument,
-  fileName: string,
-  bytes: Uint8Array,
-  layoutOverride: KnownLayout | null = null,
-): Promise<ReadFile> {
+export async function readStatementFile(doc: WorkspaceDocument, fileName: string, bytes: Uint8Array, options: ReadOptions = {}): Promise<ReadFile> {
   const sha256 = await sha256Hex(toBytes(bytes));
-  const outcome = readOutcome(doc, bytes, layoutOverride);
+  if (bytes.length > 0 && isPdf(bytes)) return { fileName, sha256, outcome: await readPdfOutcome(doc, bytes, options) };
+  const outcome = readOutcome(doc, bytes, options.layout ?? null);
   return { fileName, sha256, outcome };
+}
+
+async function readPdfOutcome(doc: WorkspaceDocument, bytes: Uint8Array, options: ReadOptions): Promise<ReadOutcome> {
+  if (bytes.length > MAX_PDF_BYTES) return { kind: "unreadable", message: `The PDF is larger than ${MAX_PDF_BYTES / 1024 / 1024} MB.` };
+  let pages = options.pdfPages;
+  if (!pages) {
+    if (!options.pdfReader) return { kind: "unreadable", message: "PDF statements can't be read here." };
+    const extracted = await options.pdfReader(bytes, { password: options.password, ...(options.onProgress ? { onProgress: options.onProgress } : {}) });
+    if (extracted.kind === "needs-password") return extracted;
+    if (extracted.kind === "unreadable") return extracted;
+    pages = extracted.pages;
+  }
+  const result = readPdfStatement(pages, { layouts: doc.pdfLayouts, forceLayout: options.pdfLayout ?? null });
+  switch (result.kind) {
+    case "parsed":
+      return { kind: "parsed", parsed: result.parsed, layout: null, pdf: { pages, diagnostics: result.diagnostics } };
+    case "needs-layout":
+      return { kind: "needs-pdf-layout", preview: result.preview, reason: result.reason, provider: result.provider, pdf: { pages, diagnostics: result.diagnostics } };
+    case "unreadable":
+      return result;
+  }
 }
 
 function readOutcome(doc: WorkspaceDocument, bytes: Uint8Array, layoutOverride: KnownLayout | null): ReadOutcome {
   if (bytes.length === 0) return { kind: "unreadable", message: "The file is empty." };
   if (bytes.length > MAX_CSV_BYTES) return { kind: "unreadable", message: "The file is larger than 20 MB. Export a shorter date range." };
-  if (PDF_MAGIC.every((b, i) => bytes[i] === b)) {
-    return { kind: "unreadable", message: "This is a PDF. Reading PDF statements comes in the next build; for now use the bank's CSV export or the blank statement-data template." };
-  }
   try {
     const { text } = decodeText(bytes);
     const { rows } = parseCsv(text);
     if (rows.length === 0) return { kind: "unreadable", message: "The file has no rows." };
-    if (layoutOverride) return { kind: "parsed", parsed: parseWithLayout(layoutOverride, rows), layout: layoutOverride };
+    if (layoutOverride) return { kind: "parsed", parsed: parseWithLayout(layoutOverride, rows), layout: layoutOverride, pdf: null };
     const header = rows[0]?.cells ?? [];
     if (looksLikeTemplate(header)) {
       const parsed = parseTemplate(rows);
-      return parsed === "blank" ? { kind: "blank-template" } : { kind: "parsed", parsed, layout: null };
+      return parsed === "blank" ? { kind: "blank-template" } : { kind: "parsed", parsed, layout: null, pdf: null };
     }
     const layout = recogniseLayout(doc, rows);
-    if (layout) return { kind: "parsed", parsed: parseWithLayout(layout, rows), layout };
+    if (layout) return { kind: "parsed", parsed: parseWithLayout(layout, rows), layout, pdf: null };
     return { kind: "needs-layout", preview: previewCsv(rows), rows };
   } catch (error) {
-    if (error instanceof NotTextError) return { kind: "unreadable", message: "This isn't a CSV text file. Choose a CSV export from your bank or the statement-data template." };
+    if (error instanceof NotTextError) return { kind: "unreadable", message: "This isn't a PDF or CSV statement. Choose a PDF or CSV statement from your bank, or the statement-data template." };
     if (error instanceof CsvFormatError) return { kind: "unreadable", message: `The CSV file is damaged or incomplete (${error.message}).` };
     if (error instanceof StatementFileError) return { kind: "unreadable", message: error.message };
     throw error;
@@ -118,12 +171,13 @@ function decideAccount(doc: WorkspaceDocument, request: ImportRequest): AccountD
     return { kind: "existing", account, match: "chosen" };
   }
   if (identity) {
-    const account = doc.accounts.find((a) => a.identity?.fingerprint === identity.fingerprint);
-    if (account) {
+    const owner = accountWithFingerprint(doc, identity.fingerprint);
+    if (owner) {
+      const { account } = owner;
       if (account.currency !== parsed.currency) {
         return { kind: "unassigned", reason: `The account number matches "${account.nickname}", but the file is in ${parsed.currency} and the account is in ${account.currency}.` };
       }
-      return { kind: "existing", account, match: "account-number" };
+      return { kind: "existing", account, match: owner.via === "identity" ? "account-number" : "remembered" };
     }
   }
   if (parsed.hint.nickname) {
@@ -183,10 +237,12 @@ function importOne(doc: WorkspaceDocument, request: ImportRequest, now: Date): {
   let match: AccountMatch = "unassigned";
   let created = false;
   if (decision.kind === "existing") {
-    account = decision.account;
     match = decision.match;
+    // An account the owner chose is a confirmed mapping (PRD §4.1): remember its number.
+    if (match === "chosen") next = rememberIdentities(next, decision.account.id, [{ identity: request.identity }]).doc;
+    account = next.accounts.find((a) => a.id === decision.account.id) ?? decision.account;
   } else if (decision.kind === "new") {
-    const base = parsed.hint.nickname ?? `${parsed.hint.provider ?? "Account"} ${maskedNumber(request.identity) ?? ""}`.trim();
+    const base = parsed.hint.nickname ?? (parsed.hint.productName ? `${parsed.hint.productName} ${maskedNumber(request.identity) ?? ""}` : `${parsed.hint.provider ?? "Account"} ${maskedNumber(request.identity) ?? ""}`).trim();
     const added = addAccount(
       next,
       {
@@ -225,6 +281,10 @@ function importOne(doc: WorkspaceDocument, request: ImportRequest, now: Date): {
     rowsRead: parsed.rowsRead,
     skippedRows: parsed.skipped,
     skippedRowCount: parsed.skippedCount,
+    identity: request.identity,
+    fields: parsed.fields,
+    pdf: parsed.pdf,
+    expectedRepayment: parsed.expectedRepayment,
   };
   const createdAt = now.toISOString();
   const transactions: Transaction[] = parsed.rows.map((row) => ({

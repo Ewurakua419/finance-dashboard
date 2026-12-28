@@ -8,6 +8,9 @@ export default defineConfig({
   test: {
     include: ["src/**/*.test.ts", "tests/unit/**/*.test.ts", "tests/synthetic/**/*.test.ts"],
     environment: "node",
+    // PDF tests run the real pdf.js on generated statements; under coverage or a busy machine
+    // they can pass 5 s. A hang still fails, just later.
+    testTimeout: 30_000,
     coverage: {
       provider: "v8",
       include: ["src/lib/**/*.ts"],

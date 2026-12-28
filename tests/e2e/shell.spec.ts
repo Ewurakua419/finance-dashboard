@@ -102,8 +102,17 @@ test.describe("content security policy is enforced (PRD §3.2, OWASP A05)", () =
       expect(policy).toContain("default-src 'none'");
       expect(policy).toContain("connect-src 'self'");
       expect(policy).toContain("object-src 'none'");
-      expect(policy).not.toContain("unsafe-inline");
-      expect(policy).not.toContain("unsafe-eval");
+      expect(policy).toContain("worker-src 'self'");
+      // Compare whole source tokens: 'wasm-unsafe-eval' (Phase 3, local text
+      // recognition) allows compiling WebAssembly only, never string eval of JavaScript.
+      const tokens = (policy ?? "").split(/[\s;]+/);
+      expect(tokens).not.toContain("'unsafe-inline'");
+      expect(tokens).not.toContain("'unsafe-eval'");
+      expect(tokens.filter((t) => t.includes("unsafe"))).toEqual(["'wasm-unsafe-eval'"]);
+      // Scripts and workers come only from the app's own files (no blob: or data: code).
+      const directive = (name: string) => (policy ?? "").split(";").map((d) => d.trim().split(/\s+/)).find((d) => d[0] === name)?.slice(1) ?? [];
+      expect(directive("worker-src")).toEqual(["'self'"]);
+      expect(directive("script-src").filter((t) => !t.startsWith("'sha256-"))).toEqual(["'self'", "'wasm-unsafe-eval'"]);
     }
   });
 

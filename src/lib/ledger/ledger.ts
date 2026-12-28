@@ -13,6 +13,7 @@ import { newId, type Id } from "../ids";
 import { type CurrencyCode } from "../money";
 import { appendAudit } from "../workspace";
 import { DESCRIPTION_MAX_LENGTH, type Statement, type Transaction, type WorkspaceDocument } from "../workspace/schema";
+import { rememberIdentities } from "./accounts";
 import { recomputeDuplicates } from "./duplicates";
 import { ChangeError } from "./errors";
 import { cleanText, readPositiveAmount, ValueError } from "./values";
@@ -235,6 +236,13 @@ export function reassignStatements(
     transactions: doc.transactions.map((t) => (t.statementId !== null && changedIds.has(t.statementId) ? { ...t, accountId, duplicateOf: null } : t)),
   };
   next = recomputeDuplicates(next, affected);
+  let learned = 0;
+  if (account) {
+    const result = rememberIdentities(next, account.id, changed);
+    next = result.doc;
+    learned = result.learned;
+  }
   const where = account ? `"${account.nickname}"` : "unassigned";
-  return appendAudit(next, "statement.reassigned", `${changed.length} statement(s) moved to ${where}.`, now);
+  const remembered = learned ? ` ${learned} account number(s) remembered for it.` : "";
+  return appendAudit(next, "statement.reassigned", `${changed.length} statement(s) moved to ${where}.${remembered}`, now);
 }

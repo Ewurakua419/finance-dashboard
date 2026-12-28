@@ -13,12 +13,14 @@ import { appendAudit, cleanNickname, InvalidWorkspaceContentError } from "../wor
 import {
   ACCOUNT_STATUSES,
   ACCOUNT_TYPES,
+  MAX_IDENTITY_ALIASES,
   PROVIDER_MAX_LENGTH,
   type Account,
   type AccountIdentity,
   type AccountOrigin,
   type AccountStatus,
   type AccountType,
+  type Statement,
   type WorkspaceDocument,
 } from "../workspace/schema";
 import { ChangeError } from "./errors";
@@ -98,9 +100,22 @@ function checkFields(doc: WorkspaceDocument, input: AccountInput, selfId: Id<"ac
     throw new ChangeError("A closing date is only used for a closed account. Set the status to Closed, or clear the date.");
   }
   if (input.identity) {
-    const clash = doc.accounts.find((a) => a.id !== selfId && a.identity?.fingerprint === input.identity?.fingerprint);
-    if (clash) throw new ChangeError(`The account "${clash.nickname}" already has that account number.`);
+    const clash = accountWithFingerprint(doc, input.identity.fingerprint);
+    if (clash && clash.account.id !== selfId) throw new ChangeError(`The account "${clash.account.nickname}" already has that account number.`);
   }
+}
+
+/**
+ * The account that owns a fingerprint, as its own number or as a remembered
+ * identity confirmed by the owner (PRD §4.1). Fingerprints are unique across
+ * the workspace, so there is at most one.
+ */
+export function accountWithFingerprint(doc: WorkspaceDocument, fingerprint: string): { account: Account; via: "identity" | "alias" } | null {
+  for (const account of doc.accounts) {
+    if (account.identity?.fingerprint === fingerprint) return { account, via: "identity" };
+    if (account.identityAliases.some((a) => a.fingerprint === fingerprint)) return { account, via: "alias" };
+  }
+  return null;
 }
 
 export function addAccount(
@@ -122,6 +137,7 @@ export function addAccount(
     openedOn: input.openedOn,
     closedOn: input.closedOn,
     identity: input.identity ?? null,
+    identityAliases: [],
     origin,
     createdAt: now.toISOString(),
   };
@@ -141,7 +157,7 @@ export function updateAccount(doc: WorkspaceDocument, id: Id<"account">, input: 
       );
     }
   }
-  const updated: Account = {
+  let updated: Account = {
     ...existing,
     nickname: cleanAccountName(input.nickname),
     provider: cleanProvider(input.provider),
@@ -154,6 +170,11 @@ export function updateAccount(doc: WorkspaceDocument, id: Id<"account">, input: 
     closedOn: input.closedOn,
     identity: input.identity === undefined ? existing.identity : input.identity,
   };
+  // A number typed for the account that was already remembered for it stops being a separate alias.
+  if (updated.identity) {
+    const fingerprint = updated.identity.fingerprint;
+    updated = { ...updated, identityAliases: existing.identityAliases.filter((a) => a.fingerprint !== fingerprint) };
+  }
   if (JSON.stringify(updated) === JSON.stringify(existing)) return doc;
   return appendAudit({ ...doc, accounts: doc.accounts.map((a) => (a.id === id ? updated : a)) }, "account.updated", "Account details changed.", now);
 }
@@ -201,4 +222,33 @@ export function ownerLabel(doc: WorkspaceDocument, account: Account): string {
   return account.ownerIds.length > 1 ? `Joint: ${names.join(" and ")}` : names[0] ?? "Owner not set yet";
 }
 
-
+/**
+ * Remember the identities printed on statements the owner assigned to an account
+ * (chosen at import or moved there later)
+ * (PRD §4.1 "remember confirmed identity mappings"), so the next statement with
+ * the same (often masked) number goes straight to that account. An identity
+ * that is another account's own number is never taken over; one remembered
+ * for another account moves to this one, because the owner's latest choice wins.
+ */
+export function rememberIdentities(doc: WorkspaceDocument, accountId: Id<"account">, statements: readonly Pick<Statement, "identity">[]): { doc: WorkspaceDocument; learned: number } {
+  let next = doc;
+  let learned = 0;
+  for (const statement of statements) {
+    const identity = statement.identity;
+    if (!identity) continue;
+    const owner = accountWithFingerprint(next, identity.fingerprint);
+    if (owner?.account.id === accountId || owner?.via === "identity") continue;
+    const target = next.accounts.find((a) => a.id === accountId);
+    if (!target || target.identityAliases.length >= MAX_IDENTITY_ALIASES) continue;
+    next = {
+      ...next,
+      accounts: next.accounts.map((a) => {
+        if (a.id === accountId) return { ...a, identityAliases: [...a.identityAliases, identity] };
+        if (owner && a.id === owner.account.id) return { ...a, identityAliases: a.identityAliases.filter((x) => x.fingerprint !== identity.fingerprint) };
+        return a;
+      }),
+    };
+    learned += 1;
+  }
+  return { doc: next, learned };
+}

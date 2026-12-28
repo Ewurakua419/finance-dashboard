@@ -83,6 +83,30 @@ Do checks 18–27 with **made-up files** first: download the blank template from
 | 27 | **Save**, close, reopen with the passphrase | Statements, accounts, people and transactions are all still there |
 | 28 | **Real files (owner only):** upload a real Lloyds CSV and a real HSBC CSV export | Write down only: did the file import, how many rows, any "couldn't be read" reasons, did the account match, did the totals agree with the paper statement. **Do not record any figures, descriptions or account numbers here.** If a starter layout misreads, use **Change column matching** and note which columns were wrong |
 
+## Phase 3 checks: PDF statements
+
+Make the invented PDFs first: `npm run synthetic:pdfs` writes 12 SYNTHETIC statements to `artifacts/synthetic-pdfs/` (fake `9999xxxx` numbers). Do checks 29–42 with those, in Edge, Chrome and the Tauri app. Then do checks 43–45 with your **real** statements. They stay on your computer; record outcomes only, never figures, descriptions or numbers.
+
+| # | Check | Expected |
+|---|---|---|
+| 29 | Upload `01-lloyds-style-march.pdf` | "14 new transactions. Account: new account Classic Account ••0001". **Details** shows four "Agrees", the bank, "••0001", the statement period and the summary fields with their printed labels ("Balance on 1 March 2026") |
+| 30 | Upload `11-lloyds-style-march-copy.pdf` (same statement, other name) | "…is identical to 01-lloyds-style-march.pdf…". Nothing added |
+| 31 | Upload `02-lloyds-style-closing-mismatch.pdf` | "Imported with problems". Details shows the printed and calculated closing balances and a £10.00 difference; money in, money out and running balances still agree. No extra "balancing" transaction appears |
+| 32 | Upload `03-hsbc-style-current.pdf` | 20 transactions; no "BALANCE BROUGHT/CARRIED FORWARD" rows in Transactions; running-balance note says how many rows print a balance |
+| 33 | Upload `04-card-full-balance.pdf` | A **Credit card** account ••0042; 3 transactions dated 15/12/2025, 19/12/2025 and 04/01/2026 (years cross correctly; nothing in 2011). Details: credits, debits and closing amount owed agree; the repayment line reads "£17.49 is due to be collected on 10/02/2026 from the account ending 9911, as the full balance"; the summary table lists APRs, minimum payment, due date and credit limit. The repayment is **not** a transaction |
+| 34 | Upload `05-other-issuer-card.pdf` | A second credit-card account ••0099; the credit balance shows as money owed to you (negative amount owed) |
+| 35 | Upload `06-other-bank.pdf` | New account at Nationwide; totals agree |
+| 36 | Upload `07-unfamiliar-headings.pdf` | "Couldn't find the transaction table's column headings". **Layout report** opens: check it shows only 9s and X's for figures, names and the account number, and **Save report to this computer** downloads `pdf-layout-report.txt`. **Match columns**: the suggested roles are Date, Description, Amount, Balance and the trial says "8 transactions read". Save. Then upload `12-unfamiliar-headings-april.pdf`: it is read with your saved layout without asking |
+| 37 | Upload `08-password-SYNTHETIC-pw.pdf` | A password box. A wrong password says so; `SYNTHETIC-pw` opens it. The password is not shown anywhere afterwards and isn't in the saved workspace |
+| 38 | Upload `09-scanned.pdf` | Progress "Recognising text on scanned page 1 of 1 (on this computer)", a "Scanned" badge, an average confidence, and 10 transactions. Note how long it took |
+| 39 | Upload `10-damaged.pdf` together with any other file | The damaged one is explained plainly; the other still imports |
+| 40 | With the network **off** (Wi-Fi off / cable out), repeat 29 and 38 | Both work exactly the same |
+| 41 | DevTools → Network while doing 38 (browser only) | Every request is to `127.0.0.1` / the app itself; nothing to the internet |
+| 42 | Move one statement to another account (**Move selected**), then upload another statement with that number | The second one goes to the chosen account and Details says "Matched by an account number you confirmed for this account earlier." |
+| 43 | **Real files (owner only):** upload one recent Lloyds PDF statement and one HSBC current-account PDF | Record only: imported or not, rows read, rows that couldn't be read (the reasons, no content), account matched, each check Agrees / Doesn't agree / Not available |
+| 44 | **Real files:** an HSBC credit-card PDF, and if you have one, an older statement from a different year | Record the same, plus: dates in the right year? repayment notice read as expected-only? |
+| 45 | **Real files:** anything that misreads | Use **Layout report**, read it fully, and only if you are happy that it shows nothing private, send it to me. Otherwise describe the problem in words |
+
 ## Record the results
 
 | Item | Value |
@@ -105,6 +129,10 @@ Do checks 18–27 with **made-up files** first: download the blank template from
 | Phase 1 checks 1–17 in Edge | PASS / FAIL (list numbers that failed) |
 | Phase 1 checks 1–17 in Chrome | PASS / FAIL (list numbers that failed) |
 | Phase 1 checks 1–16 in the Tauri app | PASS / FAIL (list numbers that failed) |
+| Phase 2 checks 18–28 | PASS / FAIL (list numbers that failed) |
+| Phase 3 checks 29–42 in Edge / Chrome / Tauri | PASS / FAIL (list numbers that failed) |
+| Scanned page time (check 38) | seconds |
+| Real PDFs (checks 43–45) | outcomes only |
 | WebView2 direct write (check 16) | YES (native dialogs) / NO (download fallback) |
 | Tauri close warning (check 4) | Warns / Closes without warning |
 | Password manager prompt (check 15) | None / Edge / Chrome |

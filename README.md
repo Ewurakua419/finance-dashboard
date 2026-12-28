@@ -7,7 +7,7 @@ A private, offline household financial planning app for Windows 11. It is built 
 - **Starts empty.** No sample accounts, transactions or balances are included.
 - **Nothing to install for the owner.** It's a self-contained Windows app using the WebView2 engine built into Windows 11.
 
-> **Status: TEST BUILD, Phase 2 (accounts, statements and transactions).** Use made-up data only. Security release gates have not been run on Windows 11 yet. CSV statements and the statement-data template can be imported; PDF statements come in Phase 3 and full reconciliation in Phase 4. See `docs/phase-2-report.md`.
+> **Status: TEST BUILD, Phase 3 (PDF statements).** Use made-up data only. Security release gates have not been run on Windows 11 yet. PDF statements (including password-protected and scanned ones, read with text recognition on this computer), CSV statements and the statement-data template can be imported. Full reconciliation comes in Phase 4. See `docs/phase-3-report.md`.
 
 ## For developers
 
@@ -23,7 +23,9 @@ npm run verify          # typecheck → lint → unit tests → time-zone tests 
 | Script | What it does |
 |---|---|
 | `npm run setup` | Install dependencies. If the project is in iCloud Drive, keeps `node_modules` and `.next` in `.nosync` folders (not synced) behind links |
-| `npm run build` | Static export to `out/`, then strict CSP, offline check and build fingerprint |
+| `npm run build` | Copy pdf.js and the text-recognition engine into `public/vendor/`, static export to `out/`, then strict CSP, offline check and build fingerprint |
+| `npm run vendor` | Only the copy into `public/vendor/` (also run by `dev` and `build`) |
+| `npm run synthetic:pdfs` | Write the SYNTHETIC PDF statements for the Windows checks to `artifacts/synthetic-pdfs/` |
 | `npm run build:repro` | Build twice and fail unless both fingerprints match (release evidence) |
 | `npm test` | Unit tests (Vitest) |
 | `npm run test:coverage` | Unit tests with coverage thresholds |
@@ -43,6 +45,7 @@ Build evidence is written to `artifacts/`: `build-manifest.json`, `SHA256SUMS` a
 - `docs/phase-0-report.md`: what Phase 0 delivers, the evidence, and what is not done yet
 - `docs/phase-1-report.md`: the encrypted workspace: what it delivers, the evidence, and the limits
 - `docs/phase-2-report.md`: accounts, statements and transactions: what it delivers, the evidence, and the limits
+- `docs/phase-3-report.md`: PDF statements, scanned pages and card summaries: what it delivers, the evidence, and the limits
 
 ## Rules for contributors
 
@@ -52,3 +55,4 @@ Build evidence is written to `artifacts/`: `build-manifest.json`, `SHA256SUMS` a
 - Dates are `LocalDate` strings (`src/lib/dates`). Never use `Date` for transaction or statement dates.
 - No network calls, browser storage, inline styles, `eval` or raw HTML. Lint and the CSP enforce this.
 - Pin every new dependency exactly, give a reason in `docs/architecture.md` (D8), and regenerate the inventory.
+- Statements are never sent anywhere, including to AI services. Text recognition runs on the computer (architecture D24).

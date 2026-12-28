@@ -34,7 +34,7 @@ export interface ImportFile {
 export async function importFiles(doc: WorkspaceDocument, files: readonly ImportFile[], now = T0): Promise<{ doc: WorkspaceDocument; results: ImportResult[] }> {
   const requests = [];
   for (const file of files) {
-    const read = await readStatementFile(doc, file.name, bytes(file.text), file.layout ?? null);
+    const read = await readStatementFile(doc, file.name, bytes(file.text), { layout: file.layout ?? null });
     if (read.outcome.kind !== "parsed") throw new Error(`${file.name} was not parsed: ${read.outcome.kind} ${"message" in read.outcome ? read.outcome.message : ""}`);
     requests.push({ fileName: file.name, sha256: read.sha256, parsed: read.outcome.parsed, identity: await identityFor(doc, read.outcome.parsed), chosenAccountId: file.chosen ?? null });
   }

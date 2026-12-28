@@ -22,6 +22,7 @@ const config = [
       ".next/**",
       ".next.nosync/**",
       "out/**",
+      "public/vendor/**",
       "artifacts/**",
       "coverage/**",
       "playwright-report/**",

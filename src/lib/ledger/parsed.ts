@@ -1,12 +1,12 @@
 /**
- * The format-neutral result of reading one statement file. CSV readers
- * produce it now; the PDF reader (next phase) will produce the same shape,
+ * The format-neutral result of reading one statement file. The CSV and PDF
+ * readers both produce this shape,
  * so matching, de-duplication, checks and the ledger don't depend on the
  * file format (PRD §4.2 "a single canonical record schema").
  */
 import type { LocalDate } from "../dates";
 import type { CurrencyCode } from "../money";
-import type { AccountType, DateBasis, ReportedFigures, SkippedRow, StatementFormat } from "../workspace/schema";
+import type { AccountType, DateBasis, ExpectedRepayment, PdfFacts, ReportedFigures, SkippedRow, StatementField, StatementFormat } from "../workspace/schema";
 
 export interface ParsedRow {
   readonly sourceRow: number;
@@ -25,7 +25,14 @@ export interface ParsedRow {
 /** What the file says about its account. The account number is held in memory only. */
 export interface AccountHint {
   readonly provider: string | null;
+  /** Nickname the owner wrote in the template: used to match accounts. */
   readonly nickname: string | null;
+  /**
+   * Product name printed on a statement (e.g. "Classic Account"): used only to
+   * name a newly created account, never to match one (PRD §4.2 "never use the
+   * displayed product name alone as account identity").
+   */
+  readonly productName: string | null;
   readonly type: AccountType | null;
   readonly accountNumber: string | null;
 }
@@ -45,6 +52,11 @@ export interface ParsedStatement {
   readonly skipped: readonly SkippedRow[];
   /** All rows that couldn't be used. */
   readonly skippedCount: number;
+  /** Header and summary figures with their source labels (PDF). */
+  readonly fields: readonly StatementField[];
+  /** PDF reading facts; null for CSV. */
+  readonly pdf: PdfFacts | null;
+  readonly expectedRepayment: ExpectedRepayment | null;
 }
 
 export const EMPTY_REPORTED: ReportedFigures = {

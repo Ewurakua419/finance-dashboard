@@ -19,12 +19,12 @@ export interface ReleaseInfo {
 
 export const RELEASE: ReleaseInfo = {
   version: process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0-dev",
-  phase: "Phase 2 — accounts, statements and transactions",
+  phase: "Phase 3 — PDF statements, scanned pages and card summaries",
   status: "TEST_ONLY",
   blockingReasons: [
     "The security release gates S-01 to S-08 have not been run on Windows 11 Edge and Chrome.",
     "Saving and opening have been tested with simulated files only, not yet with the real Windows file dialogs.",
-    "No financial features are available yet.",
+    "PDF statement reading has been tested with synthetic statements only; reading of real Lloyds and HSBC statements is still to be checked by the owner.",
   ],
 };
 

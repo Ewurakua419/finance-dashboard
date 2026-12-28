@@ -28,6 +28,14 @@ import {
   MAX_ACCOUNTS,
   MAX_AUDIT_ENTRIES,
   MAX_CSV_LAYOUTS,
+  MAX_IDENTITY_ALIASES,
+  MAX_PDF_LAYOUT_COLUMNS,
+  MAX_PDF_LAYOUTS,
+  MAX_STATEMENT_FIELDS,
+  PDF_COLUMN_ROLES,
+  REPAYMENT_BASES,
+  STATEMENT_FIELD_KEYS,
+  STATEMENT_KINDS,
   MAX_PERSONS,
   MAX_SKIPPED_ROWS_KEPT,
   MAX_STATEMENTS,
@@ -62,6 +70,16 @@ import {
   type CsvDateOrder,
   type CsvLayout,
   type DateBasis,
+  type ExpectedRepayment,
+  type PdfColumnRole,
+  type PdfFacts,
+  type PdfLayout,
+  type PdfLayoutColumn,
+  type RepaymentBasis,
+  type StatementField,
+  type StatementFieldKey,
+  type StatementFieldValue,
+  type StatementKind,
   type ImportMode,
   type WorkspaceDocument,
   type WorkspaceSettings,
@@ -241,8 +259,13 @@ function identity(value: unknown, path: string): AccountIdentity | null {
 function account(value: unknown, path: string): Account {
   const o = object(value, path, [
     "id", "nickname", "provider", "type", "currency", "ownerIds", "inHousehold",
-    "status", "openedOn", "closedOn", "identity", "origin", "createdAt",
+    "status", "openedOn", "closedOn", "identity", "identityAliases", "origin", "createdAt",
   ]);
+  const identityAliases = array(o.identityAliases, `${path}.identityAliases`, MAX_IDENTITY_ALIASES).map((a, i) => {
+    const alias = identity(a, `${path}.identityAliases[${i}]`);
+    if (alias === null) fail(`${path}.identityAliases[${i}]`, "expected an identity");
+    return alias;
+  });
   const ownerIds = array(o.ownerIds, `${path}.ownerIds`, MAX_PERSONS).map((p, i) => id("person", p, `${path}.ownerIds[${i}]`));
   if (new Set(ownerIds).size !== ownerIds.length) fail(`${path}.ownerIds`, "lists a person twice");
   const openedOn = optionalDate(o.openedOn, `${path}.openedOn`);
@@ -260,6 +283,7 @@ function account(value: unknown, path: string): Account {
     openedOn,
     closedOn,
     identity: identity(o.identity, `${path}.identity`),
+    identityAliases,
     origin: oneOf<AccountOrigin>(o.origin, `${path}.origin`, ACCOUNT_ORIGINS),
     createdAt: instant(o.createdAt, `${path}.createdAt`),
   };
@@ -286,11 +310,86 @@ function skippedRow(value: unknown, path: string): SkippedRow {
   return { row: integer(o.row, `${path}.row`, 1, Number.MAX_SAFE_INTEGER), reason: text(o.reason, `${path}.reason`, DESCRIPTION_MAX_LENGTH) };
 }
 
+const PERCENT = /^\d{1,3}(\.\d{1,4})?$/;
+const LAST4_OR_NULL = (value: unknown, path: string): string | null => {
+  if (value === null) return null;
+  if (typeof value !== "string" || !LAST4.test(value)) fail(path, "expected four digits or null");
+  return value;
+};
+
+function fieldValue(value: unknown, path: string): StatementFieldValue {
+  if (typeof value !== "object" || value === null) fail(path, "expected an object");
+  switch ((value as Obj).type) {
+    case "money": {
+      const o = object(value, path, ["type", "minor", "marker"]);
+      if (o.marker !== null && o.marker !== "CR" && o.marker !== "DR" && o.marker !== "minus") fail(`${path}.marker`, "expected CR, DR, minus or null");
+      return { type: "money", minor: integer(o.minor, `${path}.minor`, 0, Number.MAX_SAFE_INTEGER), marker: o.marker };
+    }
+    case "date": {
+      const o = object(value, path, ["type", "date"]);
+      return { type: "date", date: date(o.date, `${path}.date`) };
+    }
+    case "rate": {
+      const o = object(value, path, ["type", "percent"]);
+      if (typeof o.percent !== "string" || !PERCENT.test(o.percent)) fail(`${path}.percent`, "expected a percentage such as 24.9");
+      return { type: "rate", percent: o.percent };
+    }
+    case "conflict": {
+      const o = object(value, path, ["type", "count"]);
+      return { type: "conflict", count: integer(o.count, `${path}.count`, 2, 1_000) };
+    }
+    default:
+      return fail(`${path}.type`, "expected money, date, rate or conflict");
+  }
+}
+
+function statementField(value: unknown, path: string): StatementField {
+  const o = object(value, path, ["key", "label", "page", "value"]);
+  return {
+    key: oneOf<StatementFieldKey>(o.key, `${path}.key`, STATEMENT_FIELD_KEYS),
+    label: text(o.label, `${path}.label`, SHORT_TEXT_MAX_LENGTH),
+    page: o.page === null ? null : integer(o.page, `${path}.page`, 1, 100_000),
+    value: fieldValue(o.value, `${path}.value`),
+  };
+}
+
+function pdfFacts(value: unknown, path: string): PdfFacts | null {
+  if (value === null) return null;
+  const o = object(value, path, ["pages", "ocrPages", "ocrConfidence", "kind", "provider", "maskedNumber"]);
+  const pages = integer(o.pages, `${path}.pages`, 1, 100_000);
+  const maskedNumber = optionalText(o.maskedNumber, `${path}.maskedNumber`, 8);
+  if (maskedNumber !== null && !/^••\d{4}$/.test(maskedNumber)) fail(`${path}.maskedNumber`, "expected •• and four digits");
+  return {
+    pages,
+    ocrPages: integer(o.ocrPages, `${path}.ocrPages`, 0, pages),
+    ocrConfidence: o.ocrConfidence === null ? null : integer(o.ocrConfidence, `${path}.ocrConfidence`, 0, 100),
+    kind: oneOf<StatementKind>(o.kind, `${path}.kind`, STATEMENT_KINDS),
+    provider: optionalText(o.provider, `${path}.provider`, PROVIDER_MAX_LENGTH),
+    maskedNumber,
+  };
+}
+
+function expectedRepayment(value: unknown, path: string): ExpectedRepayment | null {
+  if (value === null) return null;
+  const o = object(value, path, ["amount", "date", "fromAccountLast4", "basis", "label"]);
+  return {
+    amount: integer(o.amount, `${path}.amount`, 0, Number.MAX_SAFE_INTEGER),
+    date: optionalDate(o.date, `${path}.date`),
+    fromAccountLast4: LAST4_OR_NULL(o.fromAccountLast4, `${path}.fromAccountLast4`),
+    basis: oneOf<RepaymentBasis>(o.basis, `${path}.basis`, REPAYMENT_BASES),
+    label: text(o.label, `${path}.label`, DESCRIPTION_MAX_LENGTH),
+  };
+}
+
 function statement(value: unknown, path: string): Statement {
   const o = object(value, path, [
     "id", "accountId", "accountMatch", "fileName", "fileSha256", "format", "layoutId", "parserVersion",
     "currency", "importedAt", "reported", "rowsRead", "skippedRows", "skippedRowCount",
+    "identity", "fields", "pdf", "expectedRepayment",
   ]);
+  const format = oneOf<StatementFormat>(o.format, `${path}.format`, STATEMENT_FORMATS);
+  const pdf = pdfFacts(o.pdf, `${path}.pdf`);
+  if ((format === "pdf") !== (pdf !== null)) fail(`${path}.pdf`, "PDF facts are recorded for PDF statements only, and always for them");
   const skippedRows = array(o.skippedRows, `${path}.skippedRows`, MAX_SKIPPED_ROWS_KEPT).map((r, i) => skippedRow(r, `${path}.skippedRows[${i}]`));
   const skippedRowCount = integer(o.skippedRowCount, `${path}.skippedRowCount`, skippedRows.length, Number.MAX_SAFE_INTEGER);
   const accountId = optionalId("account", o.accountId, `${path}.accountId`);
@@ -302,7 +401,7 @@ function statement(value: unknown, path: string): Statement {
     accountMatch,
     fileName: text(o.fileName, `${path}.fileName`, FILE_NAME_MAX_LENGTH),
     fileSha256: hex64(o.fileSha256, `${path}.fileSha256`),
-    format: oneOf<StatementFormat>(o.format, `${path}.format`, STATEMENT_FORMATS),
+    format,
     layoutId: optionalText(o.layoutId, `${path}.layoutId`, SHORT_TEXT_MAX_LENGTH),
     parserVersion: integer(o.parserVersion, `${path}.parserVersion`, 1, 1_000),
     currency: currency(o.currency, `${path}.currency`),
@@ -311,6 +410,10 @@ function statement(value: unknown, path: string): Statement {
     rowsRead: integer(o.rowsRead, `${path}.rowsRead`, 0, MAX_TRANSACTIONS),
     skippedRows,
     skippedRowCount,
+    identity: identity(o.identity, `${path}.identity`),
+    fields: array(o.fields, `${path}.fields`, MAX_STATEMENT_FIELDS).map((f, i) => statementField(f, `${path}.fields[${i}]`)),
+    pdf,
+    expectedRepayment: expectedRepayment(o.expectedRepayment, `${path}.expectedRepayment`),
   };
 }
 
@@ -389,6 +492,42 @@ function csvLayout(value: unknown, path: string): CsvLayout {
   };
 }
 
+function pdfLayoutColumn(value: unknown, path: string): PdfLayoutColumn {
+  const o = object(value, path, ["role", "from", "to"]);
+  const from = integer(o.from, `${path}.from`, 0, 10_000);
+  const to = integer(o.to, `${path}.to`, 0, 10_000);
+  if (to <= from) fail(`${path}.to`, "must be after from");
+  return { role: oneOf<PdfColumnRole>(o.role, `${path}.role`, PDF_COLUMN_ROLES), from, to };
+}
+
+function pdfLayout(value: unknown, path: string): PdfLayout {
+  const o = object(value, path, ["id", "name", "provider", "headerSignature", "columns", "kind", "amountSign", "dateOrder", "decimalSeparator", "createdAt"]);
+  const columns = array(o.columns, `${path}.columns`, MAX_PDF_LAYOUT_COLUMNS).map((c, i) => pdfLayoutColumn(c, `${path}.columns[${i}]`));
+  const roles = columns.map((c) => c.role).filter((r) => r !== "ignore");
+  if (new Set(roles).size !== roles.length) fail(`${path}.columns`, "uses a column role twice");
+  if (!roles.includes("date") || !roles.includes("description")) fail(`${path}.columns`, "needs a date and a description column");
+  const hasAmount = roles.includes("amount");
+  const hasInOut = roles.includes("moneyIn") || roles.includes("moneyOut");
+  if (hasAmount === hasInOut) fail(`${path}.columns`, "needs either an amount column or money in/out columns");
+  for (let i = 1; i < columns.length; i++) {
+    if ((columns[i]?.from ?? 0) < (columns[i - 1]?.to ?? 0)) fail(`${path}.columns[${i}]`, "overlaps the column before");
+  }
+  if (o.decimalSeparator !== "." && o.decimalSeparator !== ",") fail(`${path}.decimalSeparator`, "expected . or ,");
+  if (o.kind !== "deposit" && o.kind !== "card") fail(`${path}.kind`, "expected deposit or card");
+  return {
+    id: id("pdfLayout", o.id, `${path}.id`),
+    name: text(o.name, `${path}.name`, NICKNAME_MAX_LENGTH),
+    provider: optionalText(o.provider, `${path}.provider`, PROVIDER_MAX_LENGTH),
+    headerSignature: text(o.headerSignature, `${path}.headerSignature`, 400, true),
+    columns,
+    kind: o.kind,
+    amountSign: oneOf<CsvAmountSign>(o.amountSign, `${path}.amountSign`, CSV_AMOUNT_SIGNS),
+    dateOrder: oneOf<CsvDateOrder>(o.dateOrder, `${path}.dateOrder`, CSV_DATE_ORDERS),
+    decimalSeparator: o.decimalSeparator,
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+  };
+}
+
 /** Cross-record rules (Appendix A: valid relation constraints). */
 function checkRelations(doc: Omit<WorkspaceDocument, "audit">): void {
   const persons = new Set<string>(doc.persons.map((p) => p.id));
@@ -401,9 +540,10 @@ function checkRelations(doc: Omit<WorkspaceDocument, "audit">): void {
     a.ownerIds.forEach((p, j) => {
       if (!persons.has(p)) fail(`workspace.accounts[${i}].ownerIds[${j}]`, "refers to a person who does not exist");
     });
-    if (a.identity) {
-      if (fingerprints.has(a.identity.fingerprint)) fail(`workspace.accounts[${i}].identity`, "another account has the same account number");
-      fingerprints.add(a.identity.fingerprint);
+    for (const known of [a.identity, ...a.identityAliases]) {
+      if (!known) continue;
+      if (fingerprints.has(known.fingerprint)) fail(`workspace.accounts[${i}].identity`, "another account has the same account number");
+      fingerprints.add(known.fingerprint);
     }
   });
   const hashes = new Set<string>();
@@ -479,6 +619,7 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     "statements",
     "transactions",
     "csvLayouts",
+    "pdfLayouts",
     "audit",
   ]);
   if (o.schema !== WORKSPACE_SCHEMA) fail("workspace.schema", "not a Household Finance workspace");
@@ -496,7 +637,9 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
   unique(accounts, "workspace.accounts");
   unique(statements, "workspace.statements");
   unique(transactions, "workspace.transactions");
+  const pdfLayouts = array(o.pdfLayouts, "workspace.pdfLayouts", MAX_PDF_LAYOUTS).map((l, i) => pdfLayout(l, `workspace.pdfLayouts[${i}]`));
   unique(csvLayouts, "workspace.csvLayouts");
+  unique(pdfLayouts, "workspace.pdfLayouts");
   const result = {
     schema: WORKSPACE_SCHEMA,
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -512,6 +655,7 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     statements,
     transactions,
     csvLayouts,
+    pdfLayouts,
     audit,
   } satisfies WorkspaceDocument;
   checkRelations(result);

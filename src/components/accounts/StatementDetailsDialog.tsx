@@ -1,7 +1,8 @@
 "use client";
 
-import { accountLabel, checkStatement, findLayout, statementPeriod, statementStatus, STATEMENT_STATUS_LABELS, type AmountCheck, type CheckStatus } from "@/lib/ledger";
-import type { AccountMatch } from "@/lib/workspace/schema";
+import { accountLabel, checkStatement, findLayout, statementPeriod, statementStatus, STATEMENT_STATUS_LABELS, usesAmountOwed, type AmountCheck, type CheckStatus } from "@/lib/ledger";
+import { AUTO_PDF_LAYOUT_ID } from "@/lib/pdf";
+import type { AccountMatch, RepaymentBasis, StatementField, StatementFieldKey, WorkspaceDocument, Statement } from "@/lib/workspace/schema";
 import { Dialog } from "@/components/session/Dialog";
 import { useSession } from "@/components/session/SessionProvider";
 import { formatDate, formatMinor, plural } from "@/components/common/format";
@@ -12,10 +13,63 @@ const MATCH_TEXT: Record<AccountMatch, string> = {
   nickname: "Matched by the bank and account nickname in the file.",
   "created-from-number": "A new account was created from the account or card number in the file.",
   "created-from-template": "A new account was created from the nickname in the template.",
+  remembered: "Matched by an account number you confirmed for this account earlier.",
   unassigned: "The file doesn't say which account it belongs to. Choose one with Move selected to.",
 };
 
 const STATUS_TEXT: Record<CheckStatus, string> = { pass: "Agrees", fail: "Doesn't agree", "not-available": "Not available" };
+
+const FIELD_NAMES: Record<StatementFieldKey, string> = {
+  "period-start": "Period start",
+  "period-end": "Period end",
+  "statement-date": "Statement date",
+  "opening-balance": "Opening balance",
+  "closing-balance": "Closing balance",
+  "money-in": "Money in (total)",
+  "money-out": "Money out (total)",
+  "previous-balance": "Previous balance",
+  "new-balance": "New balance",
+  debits: "Debits (total)",
+  credits: "Credits (total)",
+  "transaction-balance": "Transaction balance",
+  apr: "Interest rate (APR)",
+  "minimum-payment": "Minimum payment",
+  "payment-due-date": "Payment due by",
+  "credit-limit": "Credit limit",
+  "available-credit": "Available credit",
+  "scheduled-payment": "Scheduled payment",
+};
+
+const BASIS_TEXT: Record<RepaymentBasis, string> = {
+  full: "the full balance",
+  minimum: "the minimum payment",
+  fixed: "a fixed amount",
+  unknown: "an amount the statement doesn't describe",
+};
+
+function fieldValue(field: StatementField, currency: Statement["currency"]): string {
+  const v = field.value;
+  switch (v.type) {
+    case "money":
+      return `${formatMinor(v.minor, currency)}${v.marker === "CR" ? " CR" : v.marker === "DR" ? " DR" : v.marker === "minus" ? " (shown as negative)" : ""}`;
+    case "date":
+      return formatDate(v.date);
+    case "rate":
+      return `${v.percent}%`;
+    case "conflict":
+      return `Printed ${v.count} different ways, so none is used`;
+  }
+}
+
+function readAs(doc: WorkspaceDocument, statement: Statement, layout: ReturnType<typeof findLayout>): string {
+  if (statement.format === "csv-template") return "Statement-data template";
+  if (statement.format === "pdf") {
+    if (statement.layoutId === AUTO_PDF_LAYOUT_ID) return "PDF, read automatically from its column headings";
+    const saved = doc.pdfLayouts.find((l) => l.id === statement.layoutId);
+    return saved ? `PDF, read with your layout "${saved.name}"` : "PDF, read with a layout that has since been removed";
+  }
+  return layout ? `${layout.layout.name}${layout.builtIn && !layout.verified ? " — starter layout not yet checked against real files" : ""}` : "A CSV layout that has since been removed";
+}
 
 /** Statement detail: where it came from and every check, money in and out shown separately (PRD §4.4, §7.1). */
 export function StatementDetailsDialog({ statementId, onClose }: { statementId: string; onClose: () => void }) {
@@ -37,6 +91,8 @@ export function StatementDetailsDialog({ statementId, onClose }: { statementId: 
   const account = doc.accounts.find((a) => a.id === statement.accountId) ?? null;
   const layout = findLayout(doc, statement.layoutId);
   const money = (minor: number | null) => (minor === null ? "Not in the file" : formatMinor(minor, statement.currency));
+  const owed = account ? usesAmountOwed(account.type) : statement.pdf?.kind === "card";
+  const repayment = statement.expectedRepayment;
   const row = (label: string, check: AmountCheck) => (
     <tr>
       <th scope="row">{label}</th>
@@ -65,7 +121,23 @@ export function StatementDetailsDialog({ statementId, onClose }: { statementId: 
           </>
         )}
         <dt>Read as</dt>
-        <dd>{statement.format === "csv-template" ? "Statement-data template" : layout ? `${layout.layout.name}${layout.builtIn && !layout.verified ? " — starter layout not yet checked against real files" : ""}` : "A CSV layout that has since been removed"}</dd>
+        <dd>{readAs(doc, statement, layout)}</dd>
+        {statement.pdf && (
+          <>
+            <dt>PDF</dt>
+            <dd data-testid="pdf-facts">
+              {plural(statement.pdf.pages, "page")}
+              {statement.pdf.ocrPages > 0 &&
+                `; ${plural(statement.pdf.ocrPages, "scanned page")} read with text recognition on this computer${statement.pdf.ocrConfidence !== null ? ` (${statement.pdf.ocrConfidence}% average confidence)` : ""}. Check the figures against the statement.`}
+            </dd>
+            <dt>Statement kind</dt>
+            <dd>{statement.pdf.kind === "card" ? "Credit card" : statement.pdf.kind === "deposit" ? "Bank or savings account" : "Not stated clearly in the statement"}</dd>
+            <dt>Bank named in the statement</dt>
+            <dd>{statement.pdf.provider ?? "Not recognised"}</dd>
+            <dt>Account or card number in the statement</dt>
+            <dd>{statement.pdf.maskedNumber ?? "Not found"}</dd>
+          </>
+        )}
         <dt>Currency</dt>
         <dd>{statement.currency}</dd>
         <dt>Rows</dt>
@@ -91,9 +163,9 @@ export function StatementDetailsDialog({ statementId, onClose }: { statementId: 
             </tr>
           </thead>
           <tbody>
-            {row("Money in", checks.moneyIn)}
-            {row("Money out", checks.moneyOut)}
-            {row("Closing balance", checks.closingBalance)}
+            {row(owed ? "Credits (payments and refunds)" : "Money in", checks.moneyIn)}
+            {row(owed ? "Debits (purchases and charges)" : "Money out", checks.moneyOut)}
+            {row(owed ? "New balance (amount owed)" : "Closing balance", checks.closingBalance)}
             <tr>
               <th scope="row">Running balance</th>
               <td colSpan={3}>{checks.runningBalance.note}{checks.runningBalance.firstMismatchRow !== null && ` First at row ${checks.runningBalance.firstMismatchRow}.`}</td>
@@ -107,6 +179,50 @@ export function StatementDetailsDialog({ statementId, onClose }: { statementId: 
           <li key={i}>{c.note}</li>
         ))}
       </ul>
+
+      {statement.fields.length > 0 && (
+        <>
+          <h3>What the statement says</h3>
+          <p className="field-note">Figures from the statement&apos;s header and summary, with its own wording. Summary totals are checks, never extra transactions.</p>
+          <div className="table-wrap">
+            <table className="table table-compact" data-testid="statement-fields">
+              <thead>
+                <tr>
+                  <th scope="col">Item</th>
+                  <th scope="col">Printed as</th>
+                  <th scope="col">Value</th>
+                  <th scope="col">Page</th>
+                </tr>
+              </thead>
+              <tbody>
+                {statement.fields.map((field, i) => (
+                  <tr key={`${field.key}-${i}`}>
+                    <th scope="row">{FIELD_NAMES[field.key]}</th>
+                    <td>{field.label}</td>
+                    <td>{fieldValue(field, statement.currency)}</td>
+                    <td>{field.page ?? ""}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+
+      {repayment && (
+        <>
+          <h3>Expected card repayment</h3>
+          <p data-testid="expected-repayment">
+            {formatMinor(repayment.amount, statement.currency)} is due to be collected
+            {repayment.date ? ` on ${formatDate(repayment.date)}` : " (date not stated)"}
+            {repayment.fromAccountLast4 ? ` from the account ending ${repayment.fromAccountLast4}` : ""}, as {BASIS_TEXT[repayment.basis]}.
+          </p>
+          <p className="field-note">
+            This is a notice of a payment still to come, not a transaction: it isn&apos;t added to your records and isn&apos;t counted again if the
+            statement is uploaded twice. Matching it to the actual payment comes with reconciliation.
+          </p>
+        </>
+      )}
 
       {statement.skippedRowCount > 0 && (
         <>

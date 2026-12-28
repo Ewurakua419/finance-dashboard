@@ -216,8 +216,9 @@ describe("reading files", () => {
       return r.outcome.kind === "unreadable" ? r.outcome.message : r.outcome.kind;
     };
     expect(await msg(new Uint8Array())).toBe("The file is empty.");
-    expect(await msg(bytes("%PDF-1.7"))).toMatch(/This is a PDF/);
-    expect(await msg(new Uint8Array([1, 0, 2]))).toMatch(/isn't a CSV text file/);
+    // Without a PDF reader (CSV-only callers) a PDF is reported, never misread as CSV.
+    expect(await msg(bytes("%PDF-1.7"))).toMatch(/PDF statements can't be read here/);
+    expect(await msg(new Uint8Array([1, 0, 2]))).toMatch(/isn't a PDF or CSV statement/);
     expect(await msg(bytes('a,"b'))).toMatch(/damaged or incomplete/);
     expect(await msg(bytes("\n\n"))).toBe("The file has no rows.");
     expect(await msg(bytes(`${header},Oops\n`))).toMatch(/isn't part of the statement template/);
@@ -345,7 +346,7 @@ describe("importing statements", () => {
     if (!st) throw new Error("no statement");
     const c = checkStatement(r.doc, st);
     expect(statementStatus(st, c)).toBe("transactions-only");
-    expect(c.runningBalance.note).toBe("Not every row shows a running balance.");
+    expect(c.runningBalance.note).toBe("The statement doesn't print running balances next to its transactions.");
     const card = tpl(
       txRow("01/03/2026", "SYNTHETIC SHOP", "", "10.00", { 2: "credit card", 1: "SYNTHETIC Card", 8: "100.00", 9: "105.00", 17: "110.00" }),
       txRow("02/03/2026", "SYNTHETIC PAYMENT", "5.00", "", { 17: "105.00" }),

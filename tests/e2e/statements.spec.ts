@@ -162,9 +162,9 @@ test("review mode, people and joint owners, manual entry with duplicate warning,
   expect(storage).toEqual({ local: 0, session: 0, idb: 0 });
 });
 
-test("a PDF is explained, not imported, and other files in the batch still import", async ({ page }) => {
+test("an unreadable PDF is explained, not imported, and other files in the batch still import", async ({ page }) => {
   await start(page);
   await upload(page, { name: "statement.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.7 synthetic") }, csv("ok.csv", templateCsv(statement({ seed: 107 }))));
-  await expect(page.getByTestId("staged-files")).toContainText("This is a PDF");
+  await expect(page.getByTestId("staged-files")).toContainText("damaged or isn't a real PDF");
   await expect(results(page)).toContainText("ok.csv: 12 new transactions");
 });

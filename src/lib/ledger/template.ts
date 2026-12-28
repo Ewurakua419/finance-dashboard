@@ -250,11 +250,14 @@ export function parseTemplate(rows: readonly CsvRow[]): ParsedStatement | "blank
     layoutName: `Statement data template v${TEMPLATE_VERSION}`,
     parserVersion: TEMPLATE_PARSER_VERSION,
     currency,
-    hint: { provider, nickname, type, accountNumber: sv("accountNumber") || null },
+    hint: { provider, nickname, productName: null, type, accountNumber: sv("accountNumber") || null },
     reported,
     rows: parsedRows,
     rowsRead: dataRows.length,
     skipped,
     skippedCount,
+    fields: [],
+    pdf: null,
+    expectedRepayment: null,
   };
 }

@@ -216,12 +216,15 @@ export function parseWithLayout(known: KnownLayout, rows: readonly CsvRow[]): Pa
     layoutName: layout.name,
     parserVersion: LAYOUT_PARSER_VERSION,
     currency: layout.currency,
-    hint: { provider: layout.provider, nickname: null, type: null, accountNumber },
+    hint: { provider: layout.provider, nickname: null, productName: null, type: null, accountNumber },
     reported: EMPTY_REPORTED,
     rows: parsedRows,
     rowsRead: data.length,
     skipped,
     skippedCount,
+    fields: [],
+    pdf: null,
+    expectedRepayment: null,
   };
 }
 

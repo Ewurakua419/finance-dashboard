@@ -1,8 +1,9 @@
 "use client";
 
-import { useId, useMemo, useRef, useState, type DragEvent } from "react";
-import { MAX_CSV_BYTES } from "@/lib/csv/parse";
+import { useId, useMemo, useRef, useState, type DragEvent, type FormEvent } from "react";
 import type { Id } from "@/lib/ids";
+import { browserPdfReader } from "@/lib/pdf/browser";
+import { MAX_PDF_BYTES, pdfPreviewFor } from "@/lib/pdf";
 import {
   STATEMENT_STATUS_LABELS,
   TEMPLATE_FILE_NAME,
@@ -24,14 +25,18 @@ import {
   type ImportRequest,
   type ImportResult,
   type KnownLayout,
+  type PdfText,
   type ReadFile,
+  type ReadOptions,
   type StatementStatus,
 } from "@/lib/ledger";
 import type { SessionSnapshot } from "@/lib/session/controller";
-import type { WorkspaceDocument } from "@/lib/workspace/schema";
+import type { PdfLayout, WorkspaceDocument } from "@/lib/workspace/schema";
 import { useSessionController } from "@/components/session/SessionProvider";
 import { downloadText, formatDate, plural } from "@/components/common/format";
 import { ColumnMappingDialog } from "./ColumnMappingDialog";
+import { LayoutReportDialog } from "./LayoutReportDialog";
+import { PdfLayoutDialog } from "./PdfLayoutDialog";
 import { StatementDetailsDialog } from "./StatementDetailsDialog";
 
 type OpenSnapshot = Extract<SessionSnapshot, { kind: "open" }>;
@@ -52,15 +57,58 @@ function stagedMessage(item: Staged): string {
     case "parsed": {
       const p = o.parsed;
       const extra = p.skippedCount ? `, ${plural(p.skippedCount, "row")} can't be read` : "";
+      if (p.pdf) {
+        const scanned = p.pdf.ocrPages
+          ? ` ${plural(p.pdf.ocrPages, "scanned page")} ${p.pdf.ocrPages === 1 ? "was" : "were"} read with text recognition on this computer${p.pdf.ocrConfidence !== null ? ` (${p.pdf.ocrConfidence}% average confidence)` : ""}: check the figures.`
+          : "";
+        return `Ready: ${plural(p.rows.length, "transaction")} read from a ${plural(p.pdf.pages, "page")} PDF${p.pdf.provider ? ` (${p.pdf.provider})` : ""}${extra}.${scanned}`;
+      }
       return `Ready: ${plural(p.rows.length, "transaction")} read with ${p.layoutName}${extra}.`;
     }
     case "blank-template":
       return "This is the blank template with no rows filled in, so there is nothing to import.";
     case "needs-layout":
       return "The app doesn't recognise this CSV layout yet. Match its columns once and it will be remembered.";
+    case "needs-pdf-layout":
+      return `${o.reason} Match its columns once and the layout will be remembered.`;
+    case "needs-password":
+      return o.incorrect
+        ? "That password didn't open the statement. Check it and try again."
+        : "This statement is protected with a password. Enter it to read the file; the password is used only to open this file and is never saved.";
     case "unreadable":
       return o.message;
   }
+}
+
+/** The PDF text of a staged file, if it has any (for corrections and the layout report). */
+function pdfTextOf(item: Staged): PdfText | null {
+  const o = item.read.outcome;
+  if (o.kind === "parsed" || o.kind === "needs-pdf-layout") return o.pdf;
+  return null;
+}
+
+/** Password entry for one protected PDF. The password lives only in this form until it is used. */
+function PasswordForm({ item, disabled, onOpen }: { item: Staged; disabled: boolean; onOpen: (password: string) => Promise<void> }) {
+  const id = useId();
+  const [password, setPassword] = useState("");
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (password === "") return;
+    const value = password;
+    setPassword("");
+    await onOpen(value);
+  }
+  return (
+    <form className="password-row" onSubmit={(e) => void submit(e)}>
+      <div>
+        <label htmlFor={id}>Statement password for {item.fileName}</label>
+        <input id={id} type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} disabled={disabled} data-testid="pdf-password" />
+      </div>
+      <button type="submit" className="button" disabled={disabled || password === ""} data-testid="pdf-password-open">
+        Open
+      </button>
+    </form>
+  );
 }
 
 export function StatementsSection({ session }: { session: OpenSnapshot }) {
@@ -74,6 +122,8 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
   const [message, setMessage] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const [mapping, setMapping] = useState<Staged | null>(null);
+  const [pdfMapping, setPdfMapping] = useState<Staged | null>(null);
+  const [report, setReport] = useState<PdfText | null>(null);
   const [details, setDetails] = useState<Id<"statement"> | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [accountFilter, setAccountFilter] = useState<string>("all");
@@ -104,6 +154,10 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
     setResults((prev) => [...outcome.value.map(describeResult), ...prev].slice(0, 200));
   }
 
+  async function read(fileName: string, bytes: Uint8Array, options: ReadOptions, label: string): Promise<ReadFile> {
+    return readStatementFile(doc, fileName, bytes, { pdfReader: browserPdfReader, onProgress: (step) => setProgress(`${label}: ${step}`), ...options });
+  }
+
   async function handleFiles(list: FileList | File[]) {
     setMessage(null);
     const files = Array.from(list);
@@ -112,37 +166,55 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
       setMessage(`Choose up to ${MAX_FILES_PER_BATCH} files at a time.`);
       return;
     }
-    const read: Staged[] = [];
+    const staged: Staged[] = [];
     for (const [index, file] of files.entries()) {
-      setProgress(`Reading file ${index + 1} of ${files.length}: ${file.name}`);
+      const label = `Reading file ${index + 1} of ${files.length}: ${file.name}`;
+      setProgress(label);
       let item: Staged;
-      if (file.size > MAX_CSV_BYTES) {
-        item = { key: `s${stagedCounter++}`, fileName: file.name, bytes: new Uint8Array(), read: { fileName: file.name, sha256: "", outcome: { kind: "unreadable", message: "The file is larger than 20 MB. Export a shorter date range." } }, chosenAccountId: null };
+      if (file.size > MAX_PDF_BYTES) {
+        item = { key: `s${stagedCounter++}`, fileName: file.name, bytes: new Uint8Array(), read: { fileName: file.name, sha256: "", outcome: { kind: "unreadable", message: `The file is larger than ${MAX_PDF_BYTES / 1024 / 1024} MB.` } }, chosenAccountId: null };
       } else {
         try {
           const bytes = new Uint8Array(await file.arrayBuffer());
-          item = { key: `s${stagedCounter++}`, fileName: file.name, bytes, read: await readStatementFile(doc, file.name, bytes), chosenAccountId: null };
+          item = { key: `s${stagedCounter++}`, fileName: file.name, bytes, read: await read(file.name, bytes, {}, label), chosenAccountId: null };
         } catch {
           item = { key: `s${stagedCounter++}`, fileName: file.name, bytes: new Uint8Array(), read: { fileName: file.name, sha256: "", outcome: { kind: "unreadable", message: "The file couldn't be read from your computer. Check it isn't open in another program, then try again." } }, chosenAccountId: null };
         }
       }
-      read.push(item);
+      staged.push(item);
     }
     setProgress(null);
-    if (automatic) {
-      setStaged((prev) => [...prev, ...read]);
-      await importItems(read.filter((s) => s.read.outcome.kind === "parsed"), doc);
-    } else {
-      setStaged((prev) => [...prev, ...read]);
-    }
+    setStaged((prev) => [...prev, ...staged]);
+    if (automatic) await importItems(staged.filter((s) => s.read.outcome.kind === "parsed"), doc);
     if (inputRef.current) inputRef.current.value = "";
+  }
+
+  async function replaceStaged(item: Staged, read: ReadFile) {
+    const updated: Staged = { ...item, read };
+    setStaged((prev) => prev.map((s) => (s.key === item.key ? updated : s)));
+    if (automatic && updated.read.outcome.kind === "parsed") await importItems([updated], doc);
+  }
+
+  async function openWithPassword(item: Staged, password: string) {
+    const label = `Opening ${item.fileName}`;
+    setProgress(label);
+    try {
+      await replaceStaged(item, await read(item.fileName, item.bytes, { password }, label));
+    } finally {
+      setProgress(null);
+    }
   }
 
   async function afterLayoutSaved(item: Staged, known: KnownLayout) {
     setMapping(null);
-    const reread: Staged = { ...item, read: await readStatementFile(doc, item.fileName, item.bytes, known) };
-    setStaged((prev) => prev.map((s) => (s.key === item.key ? reread : s)));
-    if (automatic && reread.read.outcome.kind === "parsed") await importItems([reread], doc);
+    await replaceStaged(item, await readStatementFile(doc, item.fileName, item.bytes, { layout: known }));
+  }
+
+  async function afterPdfLayoutSaved(item: Staged, layout: PdfLayout) {
+    setPdfMapping(null);
+    const pdf = pdfTextOf(item);
+    if (!pdf) return;
+    await replaceStaged(item, await readStatementFile(doc, item.fileName, item.bytes, { pdfPages: pdf.pages, pdfLayout: layout }));
   }
 
   function onDrop(event: DragEvent) {
@@ -200,8 +272,8 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
     <section className="card" aria-labelledby="statements-heading" data-testid="statements-section">
       <h2 id="statements-heading">Statements</h2>
       <p className="field-note">
-        Choose one or more statement files. Usable transactions are added straight away; anything that needs your attention is listed below.
-        Reading PDF statements comes in the next build: for now use your bank&apos;s CSV export or the blank statement-data template.
+        Choose one or more PDF statements from your bank (CSV exports work too). Usable transactions are added straight away; anything that needs
+        your attention is listed below. Scanned statements are read with text recognition on this computer, and nothing is sent anywhere.
       </p>
 
       <div className={`drop-zone${dragging ? " drop-zone-active" : ""}`} onDragOver={(e) => { e.preventDefault(); setDragging(true); }} onDragLeave={() => setDragging(false)} onDrop={onDrop} data-testid="drop-zone">
@@ -214,7 +286,7 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
             ref={inputRef}
             type="file"
             multiple
-            accept=".csv,.txt,text/csv"
+            accept=".pdf,.csv,.txt,application/pdf,text/csv"
             className="visually-hidden"
             disabled={busy}
             data-testid="statement-file-input"
@@ -227,7 +299,7 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
             Template guide
           </button>
         </div>
-        <p className="field-note">Or drag files here. CSV files up to 20 MB, up to {MAX_FILES_PER_BATCH} at a time.</p>
+        <p className="field-note">Or drag files here. PDF statements up to {MAX_PDF_BYTES / 1024 / 1024} MB and CSV files up to 20 MB, up to {MAX_FILES_PER_BATCH} at a time.</p>
       </div>
 
       <fieldset className="radio-row">
@@ -265,7 +337,8 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
               <li key={item.key} className="staged-item">
                 <div>
                   <strong>{item.fileName}</strong>
-                  <p className="field-note">{stagedMessage(item)}</p>
+                  <p className="field-note" data-testid="staged-message">{stagedMessage(item)}</p>
+                  {item.read.outcome.kind === "needs-password" && <PasswordForm item={item} disabled={busy} onOpen={(password) => openWithPassword(item, password)} />}
                 </div>
                 <div className="button-row">
                   {item.read.outcome.kind === "parsed" && (
@@ -295,6 +368,21 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
                   {item.read.outcome.kind === "parsed" && item.read.outcome.parsed.format === "csv-layout" && (
                     <button type="button" className="button button-secondary" onClick={() => setMapping(item)}>
                       Change column matching
+                    </button>
+                  )}
+                  {item.read.outcome.kind === "needs-pdf-layout" && (
+                    <button type="button" className="button" onClick={() => setPdfMapping(item)} data-testid="match-pdf-columns">
+                      Match columns
+                    </button>
+                  )}
+                  {item.read.outcome.kind === "parsed" && item.read.outcome.parsed.format === "pdf" && (
+                    <button type="button" className="button button-secondary" onClick={() => setPdfMapping(item)} data-testid="change-pdf-columns">
+                      Change column matching
+                    </button>
+                  )}
+                  {pdfTextOf(item) && (
+                    <button type="button" className="button button-secondary" onClick={() => setReport(pdfTextOf(item))} data-testid="layout-report">
+                      Layout report
                     </button>
                   )}
                   {item.read.outcome.kind === "parsed" && (
@@ -393,7 +481,15 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
                     <td>
                       <input type="checkbox" aria-label={`Select ${statement.fileName}`} checked={selected.has(statement.id)} onChange={() => toggle(statement.id)} />
                     </td>
-                    <td className="cell-wrap">{statement.fileName}</td>
+                    <td className="cell-wrap">
+                      {statement.fileName}
+                      {statement.pdf && statement.pdf.ocrPages > 0 && (
+                        <>
+                          {" "}
+                          <span className="badge badge-scanned">Scanned</span>
+                        </>
+                      )}
+                    </td>
                     <td>{account ? accountLabel(account) : <span className="badge badge-warn">Unassigned</span>}</td>
                     <td>
                       {period.from && period.to ? `${formatDate(period.from)} to ${formatDate(period.to)}` : "Not known"}
@@ -427,6 +523,17 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
           onSaved={(known) => void afterLayoutSaved(mapping, known)}
         />
       )}
+      {pdfMapping && pdfTextOf(pdfMapping) && (
+        <PdfLayoutDialog
+          fileName={pdfMapping.fileName}
+          preview={pdfMapping.read.outcome.kind === "needs-pdf-layout" ? pdfMapping.read.outcome.preview : pdfPreviewFor(pdfTextOf(pdfMapping)?.pages ?? [])}
+          pages={pdfTextOf(pdfMapping)?.pages ?? []}
+          provider={pdfMapping.read.outcome.kind === "needs-pdf-layout" ? pdfMapping.read.outcome.provider : pdfMapping.read.outcome.kind === "parsed" ? (pdfMapping.read.outcome.parsed.pdf?.provider ?? null) : null}
+          onClose={() => setPdfMapping(null)}
+          onSaved={(layout) => void afterPdfLayoutSaved(pdfMapping, layout)}
+        />
+      )}
+      {report && <LayoutReportDialog pdf={report} onClose={() => setReport(null)} />}
       {details && <StatementDetailsDialog statementId={details} onClose={() => setDetails(null)} />}
     </section>
   );

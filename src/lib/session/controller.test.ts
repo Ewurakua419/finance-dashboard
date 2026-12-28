@@ -3,7 +3,7 @@ import { FakeGateway, ManualClock } from "../../../tests/support/fake-gateway";
 import { toBytes, utf8Decode, utf8Encode } from "../bytes";
 import { decryptWithPassphrase, deriveMasterKey, encryptWorkspace, newKdfParams } from "../crypto/workspace-cipher";
 import { ChangeError, addPerson } from "../ledger";
-import { createWorkspaceDocument, encodeDocument, renameHousehold } from "../workspace";
+import { CURRENT_SCHEMA_VERSION, createWorkspaceDocument, encodeDocument, renameHousehold } from "../workspace";
 import { SessionController, type SessionSnapshot } from "./controller";
 import { SAVE_FAILURE_MESSAGES, WRONG_PASSPHRASE_MESSAGE, WRONG_UNLOCK_MESSAGE } from "./messages";
 
@@ -300,7 +300,7 @@ describe("opening a workspace", () => {
     await session.chooseFileToOpen();
     expect(await session.completeOpen(PASS)).toMatchObject({ ok: false, message: /contents aren't valid/ });
 
-    const newer = { ...JSON.parse(utf8Decode(encodeDocument(createWorkspaceDocument()))), schemaVersion: 3 };
+    const newer = { ...JSON.parse(utf8Decode(encodeDocument(createWorkspaceDocument()))), schemaVersion: CURRENT_SCHEMA_VERSION + 1 };
     gateway.nextOpen = { name: "newer.hfw", bytes: await encryptWorkspace(utf8Encode(JSON.stringify(newer)), master) };
     await session.chooseFileToOpen();
     expect(await session.completeOpen(PASS)).toMatchObject({ ok: false, message: /newer version/ });

@@ -15,7 +15,8 @@ This model adapts the **OWASP Top 10:2025** and relevant **OWASP ASVS** controls
 | Transactions, balances, valuations, goals, scenarios, rules | Very high | One encrypted workspace file (`.hfw`) chosen by the owner | 1+ |
 | Workspace passphrase | Critical | Owner's memory only; never stored | 1 |
 | Derived encryption key | Critical | Process memory while unlocked; discarded on lock | 1 |
-| Account numbers | High | Read locally to fingerprint accounts; shown masked; never logged or exported in full | 4 |
+| Account numbers | High | Read locally to fingerprint accounts; shown masked; never stored, logged or exported in full | 2–3 |
+| PDF passwords | High | Typed for one read, held only in the password field's state, never stored | 3 |
 | Exports (XLSX/PDF/CSV) and backups | High | Wherever the owner saves them; exports are plaintext unless stated | 9 |
 | Build artifact and dependencies | Integrity-critical | Developer machine, release package | 0+ |
 
@@ -57,7 +58,7 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 ### A02:2025 Security Misconfiguration
 | Threat here | Control | Status |
 |---|---|---|
-| Permissive content policy allows script injection | Strict CSP: no `unsafe-inline`/`unsafe-eval`; inline bootstrap scripts allowed by SHA-256 hash only; build fails on inline styles or handlers | ✅ tested |
+| Permissive content policy allows script injection | Strict CSP: no `unsafe-inline`/`unsafe-eval`; inline bootstrap scripts allowed by SHA-256 hash only; build fails on inline styles or handlers. Phase 3 adds only `'wasm-unsafe-eval'` (WebAssembly compilation for local text recognition; JavaScript string eval stays blocked) and narrows `worker-src` to `'self'` (no blob: workers) | ✅ tested (e2e compares whole CSP tokens; eval-style test still passes) |
 | Devtools or global Tauri API exposed in release | `devtools: false`, `withGlobalTauri: false`, `freezePrototype: true` | ✅ tested |
 | Installer downloads components from the internet | `webviewInstallMode: skip` (WebView2 is built into Windows 11) | ✅ tested |
 | Framework telemetry during build | `NEXT_TELEMETRY_DISABLED=1` on every Next.js command | ✅ |
@@ -69,7 +70,8 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | Compromised or vulnerable package | Exact version pins (npm and Cargo), lock file with integrity hashes, `npm audit` in inventory, few dependencies | ✅ tested |
 | Malicious install script | `.npmrc ignore-scripts=true` | ✅ tested |
 | Packages from unexpected sources | Inventory fails if anything is not from registry.npmjs.org or lacks an integrity hash | ✅ |
-| Known-vulnerable PDF.js (5.6.205 flagged by the PRD) | Use a current patched release and re-check advisories at each release | ⏳ Phase 4 |
+| Known-vulnerable PDF.js (5.6.205 flagged by the PRD) | pdfjs-dist 6.5.438, newer than 6.2.108, which fixed CVE-2026-16633 (script execution from a malicious PDF, the issue affecting 5.6.x). The app uses pdf.js only to extract text and render scanned pages: no viewer, no annotations, no scripting, no XFA, no font-face injection. Re-check advisories at each release | ✅ Phase 3 |
+| Vendored PDF and recognition files altered | Copied from the locked, integrity-checked packages by `scripts/vendor-assets.mjs`, with source and output SHA-256 in `out/vendor/manifest.json`; covered by the build fingerprint and the reproducible-build check; CDN defaults replaced, so nothing can load from the internet | ✅ Phase 3 |
 | Unverified build shipped | Exact-build fingerprint (`artifacts/build-manifest.json`, `SHA256SUMS`) | ✅ |
 | Rust crate advisories | `cargo audit` on the Windows build machine; commit `Cargo.lock` | ⏳ first Windows build |
 
@@ -98,7 +100,7 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 |---|---|---|
 | Money rounding errors that hide discrepancies | Integer minor units, BigInt arithmetic, named rounding modes, no implicit currency mixing | ✅ tested (65 money tests, PRD fixtures to the penny) |
 | Unknown shown as zero | Coverage-gap primitives return gaps, never zeros; rule carried into every later phase | 🟡 primitives done |
-| Credit and debit errors cancelling out | Independent, never-netted reconciliation checks (§7.1) | ⏳ Phase 3 |
+| Credit and debit errors cancelling out | Money in, money out, closing balance and running balance checked separately and never netted, for CSV and PDF statements; cards in the amount-owed convention | ✅ Phase 2–3 (full reconciliation view Phase 4) |
 | Real data in tests | Synthetic generator marks every record `SYNTHETIC`; no realistic identifiers | ✅ tested |
 
 ### A07:2025 Authentication Failures
@@ -130,7 +132,7 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | Crash shows internals or data | `global-error.tsx` shows a plain message only | ✅ |
 | Failure that claims success (e.g. "Saved" after a failed write) | "Saved" only after self-check and byte-for-byte read-back; a download is "not yet confirmed" until reopened and its SHA-256 matches; cancel, permission, disk-full, file-missing, file-changed, file-in-use and mismatch each have a plain message and keep the unsaved changes | ✅ Phase 1 (unit + e2e fault injection) |
 | Closing the app loses unsaved work | Browser/WebView "leave page?" warning while changes are unsaved; locked workspaces keep unsaved changes encrypted in memory | ✅ Chromium · Tauri behaviour to confirm on Windows |
-| Partial import commits half a file | Imports are transactional; a bad file never blocks other files | ⏳ Phase 2 |
+| Partial import commits half a file | Imports are transactional; a bad file never blocks other files | ✅ Phase 2–3 |
 | Invalid values accepted silently | Typed errors for bad amounts, dates, currencies and IDs; precision loss refused unless rounding is explicit | ✅ tested |
 
 ### Phase 2 additions: statement files and account numbers
@@ -141,6 +143,19 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | Import silently double counting or dropping money | Same-file detection by SHA-256; overlap detection by account, date, amount and description, counted per statement; every row kept as evidence; money in and money out checked separately and never netted (D18, D20) | ✅ tested |
 | A starter bank layout misreading a real export | The Lloyds and HSBC layouts are marked "unverified" in the UI until the owner checks them against real files locally; per-row reasons are shown; totals and balance checks flag mismatches | ⚠ owner validation pending |
 | Huge or hostile batch of files | At most 100 files a batch, 20 MB each; files are read one at a time | ✅ |
+
+### Phase 3 additions: PDF statements and scanned pages
+| Threat here | Control | Status |
+|---|---|---|
+| Malicious or malformed PDF (parser exploit, script, huge or endless file) | Patched pdf.js with no viewer or scripting; 30 MB, 100 pages, 20,000 items a page, 2,000 characters an item, 30 recognised pages, 3 minutes a file; pdf.js gets its own copy of the bytes; every failure is a plain "unreadable" result and other files continue (architecture D26) | ✅ tested (`engine.test.ts` limits, hang, damage; e2e damaged PDF) |
+| Hidden or deceptive text (control or direction-override characters, sideways margin text) | Control and bidi-override characters removed; rotated text skipped; text only ever shown through React | ✅ tested |
+| Statement content sent off the computer for text recognition | Recognition runs in a local WebAssembly worker loaded from the app's own files; CSP `connect-src 'self'`; e2e records every request during PDF and scanned imports and requires none to leave the computer | ✅ tested (`pdf-statements.spec.ts`) |
+| Misread figures entering the ledger silently | Years never guessed; low-confidence recognised amounts refused with a reason; balance and total rows never become transactions; printed figures kept separately from calculated ones; mismatches shown, no balancing entry invented (D27) | ✅ tested (I-2A, I-3 unit and e2e) |
+| Statement misassigned to the wrong account | Own number read only from header labels; conflicting numbers ignored; product name never used to match; remembered identities only from the owner's own choices; another account's own number never taken over (D28) | ✅ tested (I-2 with 32 PDFs) |
+| Account numbers leaking through stored summary labels | Any run of six or more digits is removed from stored labels; tests assert no full synthetic number reaches the workspace | ✅ tested |
+| PDF password retained | Asked only when needed, used for one read, kept only in the dialog, cleared on submit, never stored, logged or put in the workspace | ✅ tested (e2e) |
+| Sharing statement details to get a layout fixed | Redacted layout report: digits → 9, unknown words → X's, no file name; the owner reviews it before saving (D30) | ✅ tested (`layout-report.test.ts`, e2e) |
+| Scanned page holds more than text recognition can read reliably | Mean confidence is recorded and shown; the statement checks flag mismatches | 🟡 owner validation on real scans pending |
 
 ## 4. Residual risks explained to the owner
 
@@ -156,9 +171,10 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | Evidence | Location |
 |---|---|
 | Unit tests (money, dates, IDs, release, config, synthetic data, crypto, passphrase, workspace, storage, session) | `src/**/*.test.ts`, `tests/unit`, `tests/synthetic` |
-| Format-compatibility fixtures | `tests/fixtures/workspace-v1.hfw` (frozen, opens via migration), `workspace-v2.hfw`, `tests/unit/workspace-fixture.test.ts` |
+| Format-compatibility fixtures | `tests/fixtures/workspace-v1.hfw` and `workspace-v2.hfw` (frozen, open via migration), `workspace-v3.hfw`, `tests/unit/workspace-fixture.test.ts` |
 | CSV, ledger, import, duplicate and check tests | `src/lib/csv/csv.test.ts`, `src/lib/ledger/*.test.ts`, synthetic files from `tests/synthetic/csv-statements.ts` |
-| Browser tests (CSP enforcement, offline, storage, accessibility, workspace create/save/open/lock, statements/accounts/transactions) | `tests/e2e/shell.spec.ts`, `tests/e2e/workspace.spec.ts`, `tests/e2e/statements.spec.ts` |
+| PDF reading, OCR, layouts, report and version 3 tests | `src/lib/pdf/*.test.ts`, `src/lib/ledger/pdf-import.test.ts`, `src/lib/workspace/version3.test.ts`, synthetic PDFs from `tests/synthetic/pdf-statements.ts` and `pdf-writer.ts` |
+| Browser tests (CSP enforcement, offline, storage, accessibility, workspace create/save/open/lock, statements/accounts/transactions) | `tests/e2e/shell.spec.ts`, `tests/e2e/workspace.spec.ts`, `tests/e2e/statements.spec.ts`, `tests/e2e/pdf-statements.spec.ts` |
 | Offline static scan | `artifacts/offline-check.json` (each build) |
 | Build fingerprint | `artifacts/build-manifest.json`, `artifacts/SHA256SUMS` |
 | Dependency inventory and audit | `docs/security/dependency-inventory.md` |

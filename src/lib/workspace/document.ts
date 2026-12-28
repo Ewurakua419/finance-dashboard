@@ -60,6 +60,7 @@ export function createWorkspaceDocument(nickname: string = DEFAULT_HOUSEHOLD_NIC
     statements: [],
     transactions: [],
     csvLayouts: [],
+    pdfLayouts: [],
     audit: [],
   };
   return appendAudit(doc, "workspace.created", "New empty workspace created.", now);

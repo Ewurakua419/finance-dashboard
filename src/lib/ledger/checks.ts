@@ -71,45 +71,58 @@ export function statementRows(doc: WorkspaceDocument, statementId: string): Tran
   return doc.transactions.filter((t) => t.statementId === statementId).sort((a, b) => (a.sourceRow ?? 0) - (b.sourceRow ?? 0));
 }
 
-function chainMismatches(rows: readonly Transaction[], owed: boolean, opening: number | null): { mismatches: number; first: number | null } {
+/**
+ * Walk the rows in order. Where a row prints a balance, it must equal the last
+ * printed balance (or the opening balance) plus every amount since. Rows
+ * without a printed balance (e.g. HSBC prints one per day) are carried along.
+ */
+function chainMismatches(rows: readonly Transaction[], owed: boolean, opening: number | null): { mismatches: number; first: number | null; checked: number } {
   let mismatches = 0;
   let first: number | null = null;
-  let previous = opening;
+  let checked = 0;
+  let expected = opening;
   for (const row of rows) {
-    const balance = row.balance as number;
-    if (previous !== null) {
-      const expected = owed ? previous - row.amount : previous + row.amount;
-      if (expected !== balance) {
+    if (expected !== null) expected = owed ? expected - row.amount : expected + row.amount;
+    if (row.balance === null) continue;
+    if (expected !== null) {
+      checked += 1;
+      if (expected !== row.balance) {
         mismatches += 1;
         first ??= row.sourceRow;
       }
     }
-    previous = balance;
+    expected = row.balance;
   }
-  return { mismatches, first };
+  return { mismatches, first, checked };
 }
 
 function runningBalanceCheck(rows: readonly Transaction[], owed: boolean, opening: number | null): RunningBalanceCheck {
   if (rows.length === 0) return { status: "not-available", rowsChecked: 0, mismatches: 0, firstMismatchRow: null, note: "The statement has no transactions." };
-  if (rows.some((r) => r.balance === null)) {
-    return { status: "not-available", rowsChecked: 0, mismatches: 0, firstMismatchRow: null, note: "Not every row shows a running balance." };
+  const printed = rows.filter((r) => r.balance !== null).length;
+  if (printed === 0 || (printed === 1 && opening === null)) {
+    return { status: "not-available", rowsChecked: 0, mismatches: 0, firstMismatchRow: null, note: "The statement doesn't print running balances next to its transactions." };
   }
-  // Bank exports list newest first or oldest first. Use the date order, or try both when dates don't decide it.
+  // Files list newest first or oldest first. Use the date order; when the dates don't decide it, the order whose balances chain better.
   const firstDate = rows[0]?.date ?? "";
   const lastDate = rows.at(-1)?.date ?? "";
-  const forward = chainMismatches(rows, owed, opening);
-  const reversed = chainMismatches([...rows].reverse(), owed, opening);
-  const useReversed = firstDate > lastDate || (firstDate === lastDate && reversed.mismatches < forward.mismatches);
-  const result = useReversed ? reversed : forward;
+  const reversedRows = [...rows].reverse();
+  const newestFirst =
+    firstDate > lastDate || (firstDate === lastDate && chainMismatches(reversedRows, owed, null).mismatches < chainMismatches(rows, owed, null).mismatches);
+  // The opening balance comes before the oldest row.
+  const result = chainMismatches(newestFirst ? reversedRows : rows, owed, opening);
+  if (result.checked === 0) {
+    return { status: "not-available", rowsChecked: 0, mismatches: 0, firstMismatchRow: null, note: "There aren't enough printed balances to check." };
+  }
+  const partial = printed < rows.length ? ` (${printed} of ${rows.length} rows print a balance)` : "";
   return {
     status: result.mismatches === 0 ? "pass" : "fail",
-    rowsChecked: rows.length,
+    rowsChecked: result.checked,
     mismatches: result.mismatches,
     firstMismatchRow: result.first,
     note:
       result.mismatches === 0
-        ? "Each running balance follows from the one before."
-        : `${result.mismatches} running balance${result.mismatches === 1 ? " doesn't" : "s don't"} follow from the row before.`,
+        ? `Each printed running balance follows from the one before${partial}.`
+        : `${result.mismatches} running balance${result.mismatches === 1 ? " doesn't" : "s don't"} follow from the row before${partial}.`,
   };
 }
 
@@ -140,12 +153,11 @@ export function checkStatement(doc: WorkspaceDocument, statement: Statement): St
       note: difference === 0 ? `The closing balance equals ${equation}.` : `The closing balance on the statement differs from ${equation}.`,
     };
   }
-  const opening = rows.length && rows.every((r) => r.balance !== null) ? openingBalance : null;
   return {
     moneyIn: totalCheck(statement.reported.moneyIn, extractedIn, "money in"),
     moneyOut: totalCheck(statement.reported.moneyOut, extractedOut, "money out"),
     closingBalance: closing,
-    runningBalance: runningBalanceCheck(rows, owed, opening),
+    runningBalance: runningBalanceCheck(rows, owed, openingBalance),
     extractedMoneyIn: extractedIn,
     extractedMoneyOut: extractedOut,
     rows: rows.length,

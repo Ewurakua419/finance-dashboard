@@ -5,14 +5,18 @@
 /** Directives shared by the browser build and the Tauri shell. */
 export const BASE_DIRECTIVES = {
   "default-src": ["'none'"],
-  "script-src": ["'self'"],
+  // 'wasm-unsafe-eval' lets the bundled, same-origin WebAssembly engines run
+  // (text recognition for scanned statements; pdf.js image decoders). It does
+  // NOT allow eval() or new Function() for JavaScript, and no other origin.
+  "script-src": ["'self'", "'wasm-unsafe-eval'"],
   "style-src": ["'self'"],
   "img-src": ["'self'", "data:", "blob:"],
   "font-src": ["'self'"],
-  // 'self' only: Next.js loads its own route payloads from the same origin.
+  // 'self' only: Next.js route payloads, and the bundled PDF/OCR data files
+  // (character maps, fonts, WebAssembly, English language data) under /vendor.
   "connect-src": ["'self'"],
-  // PDF parsing will run in a same-origin worker (Phase 4).
-  "worker-src": ["'self'", "blob:"],
+  // pdf.js and text recognition run in workers loaded from the app's own files (no blob: workers).
+  "worker-src": ["'self'"],
   "manifest-src": ["'self'"],
   "base-uri": ["'none'"],
   "form-action": ["'none'"],
