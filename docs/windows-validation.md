@@ -142,6 +142,23 @@ Use invented files only: a current-account CSV in the statement-data template wi
 | 65 | With the network **off**, repeat 57–61 | Same results |
 | 66 | **Real files (owner only):** a month of real statements | Record only: share of rows categorised automatically, any automatic category that was wrong (this should be none), and the suggestions you had to correct |
 
+## Phase 6 checks: cash flow and resilience
+
+Use invented files only: four monthly current-account statements in the statement-data template (each with period, opening and closing balances, and totals), each with a salary, a mortgage payment, TESCO STORES, NETFLIX.COM and an ISA transfer, plus a one-off IKEA payment in one month. Record outcomes only.
+
+| # | Check | Expected |
+|---|---|---|
+| 67 | Upload the four files, open **Cash flow** | Five tabs; **Use of income** shows monthly cards for the same months, the period table, and the bridge whose bank change matches the statements' closing minus opening balance |
+| 68 | Choose a single month in **From**/**To** | Bridge lines and totals change; bank change = cash left + the lines exactly |
+| 69 | **Cash in & out** | Opening and closing balances per account match the statements; untick an account and the totals change |
+| 70 | **Regular payments** → **Confirm…** NETFLIX, name it, save | Status "Confirmed by you"; the next date is marked as an estimate; **Not regular** on TESCO removes it from the list |
+| 71 | **Spending patterns** | Nothing "normal" is shown until both months and method are chosen; then tag IKEA as exceptional and it appears under exceptional items and is left out of a normal month |
+| 72 | **Essential cover** → enter your own monthly amount, add money set aside, untick the account | Months to 1 decimal place; the reserve reduces it; unticking gives "Not available" with the reason |
+| 73 | Export the cash-flow CSV and open it in Excel | Privacy warning first; no full account numbers; a description starting with = shows as text |
+| 74 | Open a workspace saved by the Phase 5 build | Opens; Regular payments, patterns and cover start empty; nothing else changed |
+| 75 | With the network **off**, repeat 67–72 | Same results |
+| 76 | **Real files (owner only):** three or more months of real statements | Record only: whether the bridge explained the bank change, how many regular payments were detected and how many you had to correct |
+
 ## Record the results
 
 | Item | Value |

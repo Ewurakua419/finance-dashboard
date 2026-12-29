@@ -195,7 +195,7 @@ describe("migrations (PRD §2.3)", () => {
   });
 
   it("refuses data from a newer version with a specific error", () => {
-    expect(() => migrateToCurrent({ ...v1(), schemaVersion: 7 })).toThrow(NewerWorkspaceError);
+    expect(() => migrateToCurrent({ ...v1(), schemaVersion: CURRENT_SCHEMA_VERSION + 1 })).toThrow(NewerWorkspaceError);
   });
 
   it("refuses a gap in the migration chain or a faulty step", () => {

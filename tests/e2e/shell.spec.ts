@@ -209,6 +209,8 @@ test.describe("accessibility and layout basics (PRD §14.2)", () => {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Income & spending" })).toBeFocused();
     await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Cash flow" })).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Reconciliation" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Security, privacy and release information" })).toBeFocused();
@@ -217,7 +219,7 @@ test.describe("accessibility and layout basics (PRD §14.2)", () => {
   for (const width of [360, 768, 1366]) {
     test(`no horizontal overflow at ${width}px wide`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
-      for (const path of ["/", "/accounts/", "/transactions/", "/security/"]) {
+      for (const path of ["/", "/accounts/", "/transactions/", "/cashflow/", "/security/"]) {
         await page.goto(path);
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         expect(overflow, `${path} at ${width}px`).toBeLessThanOrEqual(0);

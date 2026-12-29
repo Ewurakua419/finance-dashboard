@@ -744,3 +744,23 @@ label.button:focus-within,
 .attention-group + .attention-group {
   margin-top: 1.25rem;
 }
+
+/* ── Phase 6: cash flow and resilience ─────────────────────────────────── */
+.input-short {
+  width: 5em;
+}
+
+.stat-line {
+  font-size: 1.05rem;
+  margin: 0.5rem 0;
+}
+
+.cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(20rem, 1fr));
+  gap: 1rem;
+}
+
+.amount-out {
+  color: #8c1d18;
+}

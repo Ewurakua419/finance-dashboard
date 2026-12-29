@@ -16,6 +16,9 @@ import {
 } from "@/lib/reconcile";
 import { ATTENTION_TEXT, budgetsVsActual, givingReport, needsAttention as rowsNeedingAttention, spendingByCategory } from "@/lib/categories";
 import type { WorkspaceDocument } from "@/lib/workspace/schema";
+import { dataRange, monthlyReport } from "@/lib/cashflow";
+import { fmt, useFlow } from "@/components/cashflow/common";
+import { MonthlyCards } from "@/components/cashflow/UseOfIncomeTab";
 import { useSession, useSessionController } from "@/components/session/SessionProvider";
 import { formatDate, formatMinor, plural } from "@/components/common/format";
 
@@ -333,6 +336,31 @@ function CategoriesSummary({ doc, range, month }: { doc: WorkspaceDocument; rang
   );
 }
 
+/** §8.3 headline monthly figures over every month with statements; details on the Cash flow page. */
+function CashflowCard({ doc }: { doc: WorkspaceDocument }) {
+  const flow = useFlow(doc);
+  const report = useMemo(() => {
+    const range = dataRange(flow.parts);
+    return range ? monthlyReport(doc, flow.parts, range, flow.reconciliations, fmt) : null;
+  }, [doc, flow]);
+  if (!report || report.currencies.length === 0) return null;
+  return (
+    <section className="card" aria-labelledby="cashflow-heading" data-testid="overview-cashflow">
+      <h2 id="cashflow-heading">Cash flow each month</h2>
+      {report.currencies.map((m) => (
+        <div key={m.currency}>
+          {report.currencies.length > 1 && <h3>{m.currency}</h3>}
+          <MonthlyCards m={m} />
+        </div>
+      ))}
+      <p>
+        <Link href="/cashflow/">Where income went, regular payments and spending patterns</Link> ·{" "}
+        <Link href="/cashflow/#cover">How many months your cash covers essentials</Link>
+      </p>
+    </section>
+  );
+}
+
 export function OverviewContent() {
   const session = useSession();
 
@@ -355,6 +383,7 @@ export function OverviewContent() {
       <HouseholdCard key={session.kind === "open" ? session.document.household.id : "none"} />
       {session.kind === "open" && <RecordsCard doc={session.document} />}
       {session.kind === "open" && <MoneyCard doc={session.document} />}
+      {session.kind === "open" && <CashflowCard doc={session.document} />}
     </>
   );
 }

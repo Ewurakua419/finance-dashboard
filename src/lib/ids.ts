@@ -39,6 +39,9 @@ export const ID_KINDS = {
   recurring: "rec",
   tagRule: "tag",
   reserve: "rsv",
+  ratePeriod: "rate",
+  holdingLine: "line",
+  debtEvent: "dev",
   audit: "aud",
 } as const;
 

@@ -14,14 +14,55 @@ import { rulePayeeProblem } from "../classify/normalise";
 import {
   FLOW_DIRECTIONS,
   FREQUENCIES,
-  MAX_COVER_RESERVES,
   MAX_MERGED_KEYS,
   MAX_RECURRING,
   MAX_TAG_RULES,
   RECURRING_STATES,
   SPENDING_TYPES,
   type CashflowSettings,
-  type CoverReserve,
+  ACCESS_LEVELS,
+  ASSET_CLASSES,
+  ASSET_TYPES,
+  DEBT_EVENT_KINDS,
+  DEBT_TYPES,
+  EARMARK_KINDS,
+  EARMARK_STATUSES,
+  HOLDING_STATUSES,
+  INTEREST_METHODS,
+  MAX_ASSETS,
+  MAX_DEBT_EVENTS,
+  MAX_EARMARKS,
+  MAX_INVESTMENT_LINES,
+  MAX_LIABILITIES,
+  MAX_RATE_PERIODS,
+  MAX_VALUATIONS,
+  PERCENT_TEXT,
+  RATE_KINDS,
+  RATE_SOURCES,
+  REPAYMENT_TYPES,
+  VALUATION_SOURCES,
+  type Access,
+  type AllocationSlice,
+  type Asset,
+  type AssetClass,
+  type AssetType,
+  type DebtEvent,
+  type DebtEventKind,
+  type DebtTerms,
+  type DebtType,
+  type Earmark,
+  type EarmarkKind,
+  type EarmarkStatus,
+  type HoldingStatus,
+  type InterestMethod,
+  type InvestmentLine,
+  type Liability,
+  type RateKind,
+  type RatePeriod,
+  type RateSource,
+  type RepaymentType,
+  type Valuation,
+  type ValuationSource,
   type FlowDirection,
   type Frequency,
   type RecurringSeries,
@@ -626,7 +667,7 @@ function budget(value: unknown, path: string): Budget {
 }
 
 /** Normalised payee words as the app writes them: capitals, digits and single spaces. */
-const PAYEE_KEY = /^[A-Z0-9&'.\-]+( [A-Z0-9&'.\-]+)*$/;
+const PAYEE_KEY = /^[A-Z0-9]+( [A-Z0-9]+)*$/;
 
 function payeeKeyText(value: unknown, path: string): string {
   const key = text(value, path, NICKNAME_MAX_LENGTH);
@@ -675,19 +716,8 @@ function spendingTypeRule(value: unknown, path: string): SpendingTypeRule {
   };
 }
 
-function coverReserve(value: unknown, path: string): CoverReserve {
-  const o = object(value, path, ["id", "accountId", "currency", "amount", "note"]);
-  return {
-    id: id("reserve", o.id, `${path}.id`),
-    accountId: optionalId("account", o.accountId, `${path}.accountId`),
-    currency: currency(o.currency, `${path}.currency`),
-    amount: integer(o.amount, `${path}.amount`, 1, Number.MAX_SAFE_INTEGER),
-    note: text(o.note, `${path}.note`, NOTE_MAX_LENGTH, true),
-  };
-}
-
 function cashflowSettings(value: unknown, path: string): CashflowSettings {
-  const o = object(value, path, ["changeThresholdPercent", "coverExcludedAccountIds", "coverReserves", "essentialMonthly"]);
+  const o = object(value, path, ["changeThresholdPercent", "coverExcludedAccountIds", "essentialMonthly"]);
   let essentialMonthly: CashflowSettings["essentialMonthly"] = null;
   if (o.essentialMonthly !== null) {
     const e = object(o.essentialMonthly, `${path}.essentialMonthly`, ["currency", "amount"]);
@@ -695,14 +725,320 @@ function cashflowSettings(value: unknown, path: string): CashflowSettings {
   }
   const coverExcludedAccountIds = array(o.coverExcludedAccountIds, `${path}.coverExcludedAccountIds`, MAX_ACCOUNTS).map((a, i) => id("account", a, `${path}.coverExcludedAccountIds[${i}]`));
   if (new Set(coverExcludedAccountIds).size !== coverExcludedAccountIds.length) fail(`${path}.coverExcludedAccountIds`, "an account is listed twice");
-  const coverReserves = array(o.coverReserves, `${path}.coverReserves`, MAX_COVER_RESERVES).map((r, i) => coverReserve(r, `${path}.coverReserves[${i}]`));
-  unique(coverReserves, `${path}.coverReserves`);
   return {
     changeThresholdPercent: integer(o.changeThresholdPercent, `${path}.changeThresholdPercent`, 1, 100),
     coverExcludedAccountIds,
-    coverReserves,
     essentialMonthly,
   };
+}
+
+
+// ── Holdings, valuations and earmarks (data version 7) ──────────────────────
+
+function percentText(value: unknown, path: string): string {
+  if (typeof value !== "string" || !PERCENT_TEXT.test(value)) fail(path, "expected a percentage such as 4.29");
+  return value;
+}
+
+function optionalPercent(value: unknown, path: string): string | null {
+  return value === null ? null : percentText(value, path);
+}
+
+function positiveMinor(value: unknown, path: string): number {
+  return integer(value, path, 1, Number.MAX_SAFE_INTEGER);
+}
+
+function nonNegativeMinor(value: unknown, path: string): number {
+  return integer(value, path, 0, Number.MAX_SAFE_INTEGER);
+}
+
+function ownerList(value: unknown, path: string): Id<"person">[] {
+  const ownerIds = array(value, path, MAX_PERSONS).map((p, i) => id("person", p, `${path}[${i}]`));
+  if (new Set(ownerIds).size !== ownerIds.length) fail(path, "lists a person twice");
+  return ownerIds;
+}
+
+function ratePeriods(value: unknown, path: string): RatePeriod[] {
+  const list = array(value, path, MAX_RATE_PERIODS).map((v, i) => {
+    const p = `${path}[${i}]`;
+    const o = object(v, p, ["id", "from", "until", "kind", "annualRate", "source", "note"]);
+    const from = date(o.from, `${p}.from`);
+    const until = optionalDate(o.until, `${p}.until`);
+    if (until !== null && until < from) fail(`${p}.until`, "is before the start of the period");
+    return {
+      id: id("ratePeriod", o.id, `${p}.id`),
+      from,
+      until,
+      kind: oneOf<RateKind>(o.kind, `${p}.kind`, RATE_KINDS),
+      annualRate: optionalPercent(o.annualRate, `${p}.annualRate`),
+      source: oneOf<RateSource>(o.source, `${p}.source`, RATE_SOURCES),
+      note: text(o.note, `${p}.note`, NOTE_MAX_LENGTH, true),
+    };
+  });
+  unique(list, path);
+  const sorted = [...list].sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+  for (let i = 1; i < sorted.length; i++) {
+    const prev = sorted[i - 1] as RatePeriod;
+    const cur = sorted[i] as RatePeriod;
+    if (prev.until === null || prev.until >= cur.from) fail(path, "rate periods overlap: each period must end before the next one starts");
+  }
+  return list;
+}
+
+function allocation(value: unknown, path: string): AllocationSlice[] {
+  const list = array(value, path, ASSET_CLASSES.length).map((v, i) => {
+    const o = object(v, `${path}[${i}]`, ["assetClass", "percent"]);
+    return { assetClass: oneOf<AssetClass>(o.assetClass, `${path}[${i}].assetClass`, ASSET_CLASSES), percent: integer(o.percent, `${path}[${i}].percent`, 1, 100) };
+  });
+  if (new Set(list.map((s) => s.assetClass)).size !== list.length) fail(path, "an asset class appears twice");
+  if (list.length > 0 && list.reduce((n, s) => n + s.percent, 0) !== 100) fail(path, "the percentages must add up to 100");
+  return list;
+}
+
+const UNITS = /^(0|[1-9]\d{0,11})(\.\d{1,8})?$/;
+
+function investmentLines(value: unknown, path: string): InvestmentLine[] {
+  const list = array(value, path, MAX_INVESTMENT_LINES).map((v, i) => {
+    const p = `${path}[${i}]`;
+    const o = object(v, p, ["id", "name", "assetClass", "units", "value", "date"]);
+    if (o.units !== null && (typeof o.units !== "string" || !UNITS.test(o.units))) fail(`${p}.units`, "expected a number of units such as 12.345 or null");
+    return {
+      id: id("holdingLine", o.id, `${p}.id`),
+      name: text(o.name, `${p}.name`, NICKNAME_MAX_LENGTH),
+      assetClass: oneOf<AssetClass>(o.assetClass, `${p}.assetClass`, ASSET_CLASSES),
+      units: o.units as string | null,
+      value: nonNegativeMinor(o.value, `${p}.value`),
+      date: date(o.date, `${p}.date`),
+    };
+  });
+  unique(list, path);
+  return list;
+}
+
+function assetRecord(value: unknown, path: string): Asset {
+  const o = object(value, path, [
+    "id", "type", "nickname", "provider", "currency", "ownerIds", "accountId", "inHousehold", "access", "accessNote",
+    "status", "openedOn", "closedOn", "rates", "allocation", "lines", "noMortgage", "createdAt", "updatedAt",
+  ]);
+  const openedOn = optionalDate(o.openedOn, `${path}.openedOn`);
+  const closedOn = optionalDate(o.closedOn, `${path}.closedOn`);
+  if (openedOn && closedOn && closedOn < openedOn) fail(`${path}.closedOn`, "is before openedOn");
+  const type = oneOf<AssetType>(o.type, `${path}.type`, ASSET_TYPES);
+  const noMortgage = bool(o.noMortgage, `${path}.noMortgage`);
+  if (noMortgage && type !== "property") fail(`${path}.noMortgage`, "only a property can be marked as having no mortgage");
+  return {
+    id: id("asset", o.id, `${path}.id`),
+    type,
+    nickname: text(o.nickname, `${path}.nickname`, NICKNAME_MAX_LENGTH),
+    provider: optionalText(o.provider, `${path}.provider`, PROVIDER_MAX_LENGTH),
+    currency: currency(o.currency, `${path}.currency`),
+    ownerIds: ownerList(o.ownerIds, `${path}.ownerIds`),
+    accountId: optionalId("account", o.accountId, `${path}.accountId`),
+    inHousehold: bool(o.inHousehold, `${path}.inHousehold`),
+    access: oneOf<Access>(o.access, `${path}.access`, ACCESS_LEVELS),
+    accessNote: text(o.accessNote, `${path}.accessNote`, NOTE_MAX_LENGTH, true),
+    status: oneOf<HoldingStatus>(o.status, `${path}.status`, HOLDING_STATUSES),
+    openedOn,
+    closedOn,
+    rates: ratePeriods(o.rates, `${path}.rates`),
+    allocation: allocation(o.allocation, `${path}.allocation`),
+    lines: investmentLines(o.lines, `${path}.lines`),
+    noMortgage,
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+    updatedAt: instant(o.updatedAt, `${path}.updatedAt`),
+  };
+}
+
+function debtEvents(value: unknown, path: string): DebtEvent[] {
+  const list = array(value, path, MAX_DEBT_EVENTS).map((v, i) => {
+    const p = `${path}[${i}]`;
+    const o = object(v, p, ["id", "date", "kind", "amount", "note"]);
+    const kind = oneOf<DebtEventKind>(o.kind, `${p}.kind`, DEBT_EVENT_KINDS);
+    const amount = o.amount === null ? null : positiveMinor(o.amount, `${p}.amount`);
+    if (kind === "payment-holiday" ? amount !== null : amount === null) fail(`${p}.amount`, kind === "payment-holiday" ? "a payment holiday has no amount" : "needs an amount");
+    return { id: id("debtEvent", o.id, `${p}.id`), date: date(o.date, `${p}.date`), kind, amount, note: text(o.note, `${p}.note`, NOTE_MAX_LENGTH, true) };
+  });
+  unique(list, path);
+  return list;
+}
+
+function debtTerms(value: unknown, path: string): DebtTerms | null {
+  if (value === null) return null;
+  const o = object(value, path, [
+    "repayment", "interestOnlyPart", "instalment", "paymentDay", "firstPaymentDate", "maturityDate", "interestMethod",
+    "ratePeriods", "overpaymentAllowance", "earlyRepaymentCharge", "earlyRepaymentUntil", "events", "paymentSeriesId",
+  ]);
+  const repayment = oneOf<RepaymentType>(o.repayment, `${path}.repayment`, REPAYMENT_TYPES);
+  const interestOnlyPart = o.interestOnlyPart === null ? null : positiveMinor(o.interestOnlyPart, `${path}.interestOnlyPart`);
+  if ((repayment === "mixed") !== (interestOnlyPart !== null)) fail(`${path}.interestOnlyPart`, "is given for a mixed (part interest-only) mortgage only, and is needed for one");
+  const firstPaymentDate = optionalDate(o.firstPaymentDate, `${path}.firstPaymentDate`);
+  const maturityDate = optionalDate(o.maturityDate, `${path}.maturityDate`);
+  if (firstPaymentDate && maturityDate && maturityDate < firstPaymentDate) fail(`${path}.maturityDate`, "is before the first payment");
+  return {
+    repayment,
+    interestOnlyPart,
+    instalment: o.instalment === null ? null : positiveMinor(o.instalment, `${path}.instalment`),
+    paymentDay: o.paymentDay === null ? null : integer(o.paymentDay, `${path}.paymentDay`, 1, 31),
+    firstPaymentDate,
+    maturityDate,
+    interestMethod: oneOf<InterestMethod>(o.interestMethod, `${path}.interestMethod`, INTEREST_METHODS),
+    ratePeriods: ratePeriods(o.ratePeriods, `${path}.ratePeriods`),
+    overpaymentAllowance: optionalPercent(o.overpaymentAllowance, `${path}.overpaymentAllowance`),
+    earlyRepaymentCharge: optionalPercent(o.earlyRepaymentCharge, `${path}.earlyRepaymentCharge`),
+    earlyRepaymentUntil: optionalDate(o.earlyRepaymentUntil, `${path}.earlyRepaymentUntil`),
+    events: debtEvents(o.events, `${path}.events`),
+    paymentSeriesId: optionalId("recurring", o.paymentSeriesId, `${path}.paymentSeriesId`),
+  };
+}
+
+function liabilityRecord(value: unknown, path: string): Liability {
+  const o = object(value, path, [
+    "id", "type", "nickname", "provider", "currency", "ownerIds", "accountId", "inHousehold",
+    "status", "openedOn", "closedOn", "propertyId", "terms", "createdAt", "updatedAt",
+  ]);
+  const openedOn = optionalDate(o.openedOn, `${path}.openedOn`);
+  const closedOn = optionalDate(o.closedOn, `${path}.closedOn`);
+  if (openedOn && closedOn && closedOn < openedOn) fail(`${path}.closedOn`, "is before openedOn");
+  return {
+    id: id("liability", o.id, `${path}.id`),
+    type: oneOf<DebtType>(o.type, `${path}.type`, DEBT_TYPES),
+    nickname: text(o.nickname, `${path}.nickname`, NICKNAME_MAX_LENGTH),
+    provider: optionalText(o.provider, `${path}.provider`, PROVIDER_MAX_LENGTH),
+    currency: currency(o.currency, `${path}.currency`),
+    ownerIds: ownerList(o.ownerIds, `${path}.ownerIds`),
+    accountId: optionalId("account", o.accountId, `${path}.accountId`),
+    inHousehold: bool(o.inHousehold, `${path}.inHousehold`),
+    status: oneOf<HoldingStatus>(o.status, `${path}.status`, HOLDING_STATUSES),
+    openedOn,
+    closedOn,
+    propertyId: optionalId("asset", o.propertyId, `${path}.propertyId`),
+    terms: debtTerms(o.terms, `${path}.terms`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+    updatedAt: instant(o.updatedAt, `${path}.updatedAt`),
+  };
+}
+
+function valuationRecord(value: unknown, path: string): Valuation {
+  const o = object(value, path, ["id", "holdingId", "date", "amount", "source", "note", "corrects", "createdAt"]);
+  const holdingId = isId("asset", o.holdingId) || isId("liability", o.holdingId) ? (o.holdingId as Id<"asset"> | Id<"liability">) : fail(`${path}.holdingId`, "expected an asset or debt identifier");
+  return {
+    id: id("valuation", o.id, `${path}.id`),
+    holdingId,
+    date: date(o.date, `${path}.date`),
+    amount: nonNegativeMinor(o.amount, `${path}.amount`),
+    source: oneOf<ValuationSource>(o.source, `${path}.source`, VALUATION_SOURCES),
+    note: text(o.note, `${path}.note`, NOTE_MAX_LENGTH, true),
+    corrects: optionalId("valuation", o.corrects, `${path}.corrects`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+  };
+}
+
+const LONG_NUMBER = /\d{6,}/;
+
+function earmarkRecord(value: unknown, path: string): Earmark {
+  const o = object(value, path, ["id", "accountId", "currency", "amount", "purpose", "kind", "from", "until", "status", "statusDate", "createdAt"]);
+  const from = date(o.from, `${path}.from`);
+  const until = optionalDate(o.until, `${path}.until`);
+  if (until !== null && until < from) fail(`${path}.until`, "is before the date it was set aside");
+  const status = oneOf<EarmarkStatus>(o.status, `${path}.status`, EARMARK_STATUSES);
+  const statusDate = optionalDate(o.statusDate, `${path}.statusDate`);
+  if ((status === "active") !== (statusDate === null)) fail(`${path}.statusDate`, "is set only when the money was released or used");
+  if (statusDate !== null && statusDate < from) fail(`${path}.statusDate`, "is before the date it was set aside");
+  const purpose = text(o.purpose, `${path}.purpose`, NOTE_MAX_LENGTH);
+  if (LONG_NUMBER.test(purpose)) fail(`${path}.purpose`, "must not contain account or phone numbers");
+  return {
+    id: id("earmark", o.id, `${path}.id`),
+    accountId: optionalId("account", o.accountId, `${path}.accountId`),
+    currency: currency(o.currency, `${path}.currency`),
+    amount: positiveMinor(o.amount, `${path}.amount`),
+    purpose,
+    kind: oneOf<EarmarkKind>(o.kind, `${path}.kind`, EARMARK_KINDS),
+    from,
+    until,
+    status,
+    statusDate,
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+  };
+}
+
+const ASSET_ACCOUNT_TYPES: ReadonlySet<string> = new Set(["current", "savings", "investment", "pension", "other", "unknown"]);
+const DEBT_ACCOUNT_TYPES: ReadonlySet<string> = new Set(["credit-card", "loan", "mortgage", "other", "unknown"]);
+
+function checkHoldingRelations(doc: Omit<WorkspaceDocument, "audit">): void {
+  const persons = new Set<string>(doc.persons.map((p) => p.id));
+  const accounts = new Map<string, Account>(doc.accounts.map((a) => [a.id, a]));
+  const linked = new Set<string>();
+  const holdings = new Map<string, Asset | Liability>();
+  const link = (accountId: Id<"account"> | null, currencyCode: CurrencyCode, allowed: ReadonlySet<string>, path: string) => {
+    if (accountId === null) return;
+    const account = accounts.get(accountId);
+    if (!account) fail(`${path}.accountId`, "refers to an account that does not exist");
+    if (!allowed.has(account.type)) fail(`${path}.accountId`, `a ${account.type} account can't be this kind of holding`);
+    if (account.currency !== currencyCode) fail(`${path}.currency`, "must match the linked account's currency");
+    if (linked.has(accountId)) fail(`${path}.accountId`, "this account is already linked to another asset or debt");
+    linked.add(accountId);
+  };
+  doc.assets.forEach((a, i) => {
+    const path = `workspace.assets[${i}]`;
+    a.ownerIds.forEach((p, j) => {
+      if (!persons.has(p)) fail(`${path}.ownerIds[${j}]`, "refers to a person who does not exist");
+    });
+    link(a.accountId, a.currency, ASSET_ACCOUNT_TYPES, path);
+    holdings.set(a.id, a);
+  });
+  doc.liabilities.forEach((l, i) => {
+    const path = `workspace.liabilities[${i}]`;
+    l.ownerIds.forEach((p, j) => {
+      if (!persons.has(p)) fail(`${path}.ownerIds[${j}]`, "refers to a person who does not exist");
+    });
+    link(l.accountId, l.currency, DEBT_ACCOUNT_TYPES, path);
+    if (l.propertyId !== null) {
+      const property = doc.assets.find((a) => a.id === l.propertyId);
+      if (!property) fail(`${path}.propertyId`, "refers to a property that does not exist");
+      if (property.type !== "property") fail(`${path}.propertyId`, "a debt can only be secured on a property");
+      if (property.noMortgage) fail(`${path}.propertyId`, "the property is marked as having no mortgage");
+    }
+    if (l.terms?.paymentSeriesId && !doc.recurring.some((r) => r.id === l.terms?.paymentSeriesId)) fail(`${path}.terms.paymentSeriesId`, "refers to a regular payment that does not exist");
+    holdings.set(l.id, l);
+  });
+  const series = new Map<string, number>();
+  doc.liabilities.forEach((l, i) => {
+    const s = l.terms?.paymentSeriesId;
+    if (!s) return;
+    if (series.has(s)) fail(`workspace.liabilities[${i}].terms.paymentSeriesId`, "one regular payment can't pay two debts");
+    series.set(s, i);
+  });
+  const valuations = new Map<string, Valuation>(doc.valuations.map((v) => [v.id, v]));
+  const corrected = new Set<string>();
+  doc.valuations.forEach((v, i) => {
+    const path = `workspace.valuations[${i}]`;
+    if (!holdings.has(v.holdingId)) fail(`${path}.holdingId`, "refers to an asset or debt that does not exist");
+    if (v.corrects !== null) {
+      const target = valuations.get(v.corrects);
+      if (!target) fail(`${path}.corrects`, "refers to an observation that does not exist");
+      if (target.holdingId !== v.holdingId) fail(`${path}.corrects`, "corrects an observation of a different holding");
+      if (target.id === v.id) fail(`${path}.corrects`, "can't correct itself");
+      if (corrected.has(v.corrects)) fail(`${path}.corrects`, "that observation was already corrected");
+      corrected.add(v.corrects);
+    }
+  });
+  // No correction cycles.
+  for (const v of doc.valuations) {
+    const seen = new Set<string>();
+    let cur: Valuation | undefined = v;
+    while (cur?.corrects) {
+      if (seen.has(cur.id)) fail("workspace.valuations", "corrections refer to each other in a loop");
+      seen.add(cur.id);
+      cur = valuations.get(cur.corrects);
+    }
+  }
+  doc.earmarks.forEach((e, i) => {
+    const path = `workspace.earmarks[${i}]`;
+    if (e.accountId === null) return;
+    const account = accounts.get(e.accountId);
+    if (!account) fail(`${path}.accountId`, "refers to an account that does not exist");
+    if (account.currency !== e.currency) fail(`${path}.currency`, "must match the account's currency");
+  });
 }
 
 function checkCashflowRelations(doc: Omit<WorkspaceDocument, "audit">, accounts: ReadonlyMap<string, Account>): void {
@@ -724,9 +1060,6 @@ function checkCashflowRelations(doc: Omit<WorkspaceDocument, "audit">, accounts:
   });
   doc.cashflow.coverExcludedAccountIds.forEach((a, i) => {
     if (!accounts.has(a)) fail(`workspace.cashflow.coverExcludedAccountIds[${i}]`, "refers to an account that does not exist");
-  });
-  doc.cashflow.coverReserves.forEach((r, i) => {
-    if (r.accountId !== null && !accounts.has(r.accountId)) fail(`workspace.cashflow.coverReserves[${i}].accountId`, "refers to an account that does not exist");
   });
 }
 
@@ -1095,6 +1428,10 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     "recurring",
     "spendingTypeRules",
     "cashflow",
+    "assets",
+    "liabilities",
+    "valuations",
+    "earmarks",
     "audit",
   ]);
   if (o.schema !== WORKSPACE_SCHEMA) fail("workspace.schema", "not a Household Finance workspace");
@@ -1133,6 +1470,14 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
   unique(recurring, "workspace.recurring");
   unique(spendingTypeRules, "workspace.spendingTypeRules");
   const cashflow = cashflowSettings(o.cashflow, "workspace.cashflow");
+  const assets = array(o.assets, "workspace.assets", MAX_ASSETS).map((a, i) => assetRecord(a, `workspace.assets[${i}]`));
+  const liabilities = array(o.liabilities, "workspace.liabilities", MAX_LIABILITIES).map((l, i) => liabilityRecord(l, `workspace.liabilities[${i}]`));
+  const valuations = array(o.valuations, "workspace.valuations", MAX_VALUATIONS).map((v, i) => valuationRecord(v, `workspace.valuations[${i}]`));
+  const earmarks = array(o.earmarks, "workspace.earmarks", MAX_EARMARKS).map((e, i) => earmarkRecord(e, `workspace.earmarks[${i}]`));
+  unique(assets, "workspace.assets");
+  unique(liabilities, "workspace.liabilities");
+  unique(valuations, "workspace.valuations");
+  unique(earmarks, "workspace.earmarks");
   const result = {
     schema: WORKSPACE_SCHEMA,
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -1159,8 +1504,13 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     recurring,
     spendingTypeRules,
     cashflow,
+    assets,
+    liabilities,
+    valuations,
+    earmarks,
     audit,
   } satisfies WorkspaceDocument;
   checkRelations(result);
+  checkHoldingRelations(result);
   return result;
 }

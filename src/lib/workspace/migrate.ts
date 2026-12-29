@@ -161,12 +161,50 @@ export function migrateV5ToV6(document: Record<string, unknown>): Record<string,
     transactions,
     recurring: [],
     spendingTypeRules: [],
-    cashflow: { changeThresholdPercent: 10, coverExcludedAccountIds: [], coverReserves: [], essentialMonthly: null },
+    cashflow: { changeThresholdPercent: 10, coverExcludedAccountIds: [], coverReserves: [], essentialMonthly: null }, // coverReserves become earmarks in version 7
   };
 }
 
+/**
+ * Version 6 → 7 (Phase 7, holdings and property): no assets, debts or
+ * valuations exist yet. Each version 6 cover reserve becomes an active
+ * earmark ("money set aside") with the same random part of its ID, so it can
+ * be traced, dated from the day the workspace was created (reserves had no
+ * date; the owner can change it). Earmarks now feed both the cash measures
+ * and essential spending cover, so nothing is recorded twice.
+ */
+export function migrateV6ToV7(document: Record<string, unknown>): Record<string, unknown> {
+  const created = typeof document.createdAt === "string" ? document.createdAt : new Date(0).toISOString();
+  const cashflow = document.cashflow;
+  let nextCashflow: unknown = cashflow;
+  let earmarks: unknown[] = [];
+  if (typeof cashflow === "object" && cashflow !== null && !Array.isArray(cashflow)) {
+    const { coverReserves, ...rest } = cashflow as Record<string, unknown>;
+    nextCashflow = rest;
+    earmarks = records(coverReserves).map((r) => {
+      if (typeof r !== "object" || r === null || Array.isArray(r)) return r;
+      const o = r as Record<string, unknown>;
+      const note = typeof o.note === "string" ? o.note.trim() : "";
+      return {
+        id: typeof o.id === "string" ? o.id.replace(/^rsv_/, "ear_") : o.id,
+        accountId: o.accountId,
+        currency: o.currency,
+        amount: o.amount,
+        purpose: note === "" ? "Money set aside" : note,
+        kind: "reserve",
+        from: created.slice(0, 10),
+        until: null,
+        status: "active",
+        statusDate: null,
+        createdAt: created,
+      };
+    });
+  }
+  return { ...document, schemaVersion: 7, cashflow: nextCashflow, assets: [], liabilities: [], valuations: [], earmarks };
+}
+
 /** Registry keyed by the version a migration upgrades FROM. */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: migrateV2ToV3, 3: migrateV3ToV4, 4: migrateV4ToV5, 5: migrateV5ToV6 };
+export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: migrateV2ToV3, 3: migrateV3ToV4, 4: migrateV4ToV5, 5: migrateV5ToV6, 6: migrateV6ToV7 };
 
 export class NewerWorkspaceError extends Error {
   constructor(readonly version: number) {

@@ -182,6 +182,18 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | Formula injection or account numbers in category exports | Category names, descriptions and notes written as text with the formula prefix; 6+ digit runs become ••last4; privacy confirmation and audit entry before each download | ✅ tested (`export.test.ts`) |
 | Classifier or exports contacting the network | The dictionary ships in the app; no new dependencies; offline check and every browser test record requests and require none off the computer | ✅ tested (`categories.spec.ts`) |
 
+### Phase 6 additions: cash flow and resilience
+| Threat here | Control | Status |
+|---|---|---|
+| Money counted twice, or a transfer or card repayment shown as spending, distorting cash left | One flow role per row or split part from its category group and treatment; card repayments and own-account moves are never spending; the bridge reconciles cash left to the bank change exactly (D47, D48) | ✅ tested (`use-of-income.test.ts`: PRD worked example and exactness across ranges and views) |
+| Monthly averages from partial data mislead the owner | Only months with statements for every open account count; every monthly figure uses the same months; months are labelled partial or missing; figures are marked provisional while decisions are open (D49) | ✅ tested (`use-of-income.test.ts`, e2e) |
+| A regular payment is wrongly treated as missed, or an estimate is presented as fact | A date after the last statement is "not covered yet", never missed; upcoming dates are labelled estimates; nothing is ever added to the ledger; the owner confirms, merges or stops each series (D50) | ✅ tested (`resilience.test.ts`, `cashflow.spec.ts`) |
+| A planning figure is mistaken for what happened | No default method: normal figures only after the owner chooses months and method; normalised capacity is labelled for planning; fewer than 3 complete months gives "Not available" (D51) | ✅ tested (`resilience.test.ts`, e2e) |
+| Essential cover overstated (borrowing, investments, unconfirmed balances or reserved money counted as cash) | Only reconciled current and savings balances; everything else listed with its reason; reserves deducted once; other currencies only at the owner's rate; "Not available — reason" instead of infinity or zero (D52) | ✅ tested (`resilience.test.ts`, e2e) |
+| A tampered v6 file injects overlapping series, bad references or account numbers in reserve notes | Strict v6 validation: payee-key format, account references, overlapping series, duplicate tags, limits; reserve notes with six or more digits refused (D53) | ✅ tested (`version6.test.ts`: 32 tests) |
+| Formula injection or account numbers in the cash-flow export | Formula-safe text cells, 6+ digit runs masked, privacy confirmation and audit entry before download | ✅ tested (`use-of-income.test.ts`) |
+| Cash-flow figures contacting the network | All calculation on this device; no new dependencies; offline check and browser tests record requests and require none off the computer | ✅ tested (`cashflow.spec.ts`) |
+
 ## 4. Residual risks explained to the owner
 
 - An offline app cannot protect an unlocked session, a compromised Windows account or malware on the device.

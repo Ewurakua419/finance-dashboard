@@ -62,7 +62,7 @@ const custom = (raw: Raw) => raw.categories.find((c) => c.key === null) as Json;
 
 describe("version 5 workspace", () => {
   it("has categories, an owner category, a rule, a split, a beneficiary and a monthly amount, and is accepted exactly as saved", () => {
-    expect(v5.schemaVersion).toBe(5);
+    expect(v5.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
     expect(v5.rules).toHaveLength(1);
     expect(v5.beneficiaries).toHaveLength(1);
     expect(v5.budgets).toHaveLength(1);

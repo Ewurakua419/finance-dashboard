@@ -7,7 +7,7 @@ A private, offline household financial planning app for Windows 11. It is built 
 - **Starts empty.** No sample accounts, transactions or balances are included.
 - **Nothing to install for the owner.** It's a self-contained Windows app using the WebView2 engine built into Windows 11.
 
-> **Status: TEST BUILD, Phase 5 (categories).** Use made-up data only. Security release gates have not been run on Windows 11 yet. PDF and CSV statements import, are reconciled and matched between your accounts so nothing is counted twice. Every transaction gets a category on this device — automatically only when the app is sure — with rules, splits, giving and support by person, a Needs attention list and optional monthly amounts. Planning and goals come next. See `docs/phase-5-report.md`.
+> **Status: TEST BUILD, Phase 6 (cash flow).** Use made-up data only. Security release gates have not been run on Windows 11 yet. PDF and CSV statements import, are reconciled and matched so nothing is counted twice, and every transaction gets a category on this device. The **Cash flow** page shows what income was used for (spending, debt, saving, investing, cash left), how that differs from the bank balance, regular payments you confirm, normal and one-off spending, and how many months your cash would cover essentials. Goals and holdings come next. See `docs/phase-6-report.md`.
 
 ## For developers
 

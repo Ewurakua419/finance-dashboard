@@ -73,6 +73,10 @@ export function createWorkspaceDocument(nickname: string = DEFAULT_HOUSEHOLD_NIC
     recurring: [],
     spendingTypeRules: [],
     cashflow: DEFAULT_CASHFLOW_SETTINGS,
+    assets: [],
+    liabilities: [],
+    valuations: [],
+    earmarks: [],
     audit: [],
   };
   return appendAudit(doc, "workspace.created", "New empty workspace created.", now);

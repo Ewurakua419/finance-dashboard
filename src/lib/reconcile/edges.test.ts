@@ -5,7 +5,7 @@
  * which dates are missing. SYNTHETIC data only.
  */
 import { describe, expect, it } from "vitest";
-import { catId, counted, expectValid, freshDoc, importFiles, later, setKey, T0 } from "../../../tests/support/ledger";
+import { counted, expectValid, freshDoc, importFiles, later, setKey, T0 } from "../../../tests/support/ledger";
 import { EURO_ACCOUNT, hsbcCard, joint, lloyds, savings, templateStatement, type StatementSpec } from "../../../tests/synthetic/household";
 import type { LocalDate } from "../dates";
 import { addAccount, addManualTransaction, deleteManualTransactions, updateAccount } from "../ledger";

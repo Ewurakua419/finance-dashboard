@@ -20,12 +20,21 @@
  *    said was wrong, and an exchange rate. FROZEN since Phase 5. It must
  *    open through the v4 → v5 migration, the owner's choice becoming an
  *    owner category.
- *  - workspace-v5.hfw: data version 5 (Phase 5): the Phase 4 content built
- *    with this build, plus a custom category, a beneficiary, an owner
- *    category with a note, a rule applied to history and future, a split
- *    row, an accepted suggestion and a monthly amount. To regenerate it (only
- *    when deliberately starting a new fixture generation, never to "fix" a
- *    failing test):
+ *  - workspace-v5.hfw: data version 5 (Phase 5): the Phase 4 content plus a
+ *    custom category, a beneficiary, an owner category with a note, a rule
+ *    applied to history and future, a split row, an accepted suggestion and
+ *    a monthly amount. FROZEN since Phase 6. It must open through the v5 → v6
+ *    migration with every record intact and the new built-in category added.
+ *  - workspace-v6.hfw: data version 6 (Phase 6): the Phase 5 content built
+ *    with this build, plus a confirmed regular payment marked essential (with
+ *    a merged payee wording and an amount range), a stopped one, a row tagged
+ *    exceptional, a payee tag, an account left out of essential cover, a
+ *    reserve, an own monthly essential amount and a change threshold. FROZEN
+ *    since Phase 7. It must open through the v6 → v7 migration, its reserve
+ *    becoming an earmark (money set aside).
+ *  - workspace-v7.hfw: data version 7 (Phase 7): the Phase 6 content built
+ *    with this build, plus holdings and property. To regenerate it (only when deliberately starting a new fixture
+ *    generation, never to "fix" a failing test):
  *      UPDATE_WORKSPACE_FIXTURE=1 npx vitest run tests/unit/workspace-fixture.test.ts
  *
  * Every fixture is SYNTHETIC: no real household data.
@@ -47,6 +56,8 @@ import {
 import { accountIdentity, addAccount, addManualTransaction, addPerson, identityFor, importStatements, readStatementFile } from "@/lib/ledger";
 import { addBeneficiary, addCategory, categoryByKey, draftFromTransaction, saveRule, setBudget, setCategory, splitTransaction } from "@/lib/categories";
 import { confirmMatches, dismissSuggestion, saveFxRate } from "@/lib/reconcile";
+import { decideSeries, saveTagRule, setChangeThreshold, setCoverAccount, setEssentialMonthly, setSpendingType } from "@/lib/cashflow";
+import { addEarmark } from "@/lib/holdings/earmarks";
 import { savePdfLayout } from "@/lib/pdf";
 import { CURRENT_SCHEMA_VERSION, createWorkspaceDocument, decodeDocument, encodeDocument, setAutoLockMinutes } from "@/lib/workspace";
 import { layoutFromPreview, nodePdfReader } from "../support/pdf";
@@ -60,6 +71,7 @@ const V2_PASSPHRASE = "SYNTHETIC fixture passphrase v2";
 const V3_PASSPHRASE = "SYNTHETIC fixture passphrase v3";
 const V4_PASSPHRASE = "SYNTHETIC fixture passphrase v4";
 const V5_PASSPHRASE = "SYNTHETIC fixture passphrase v5";
+const V6_PASSPHRASE = "SYNTHETIC fixture passphrase v6";
 
 async function open(name: string, passphrase: string) {
   const bytes = toBytes(await readFile(fixture(name)));
@@ -339,21 +351,16 @@ async function buildV5Document() {
   return doc;
 }
 
-describe("committed v5 workspace fixture", () => {
-  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v5 fixture", async () => {
-    const master = await deriveMasterKey(V5_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
-    await writeFile(fixture("workspace-v5.hfw"), await encryptWorkspace(encodeDocument(await buildV5Document()), master));
-  });
-
+describe("committed v5 workspace fixture (frozen)", () => {
   it("exists and has production key settings", async () => {
     expect(existsSync(fixture("workspace-v5.hfw"))).toBe(true);
     const { header } = await open("workspace-v5.hfw", V5_PASSPHRASE);
     expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
   });
 
-  it("still opens with this build with its categories, rule, split, beneficiary and monthly amount intact", async () => {
+  it("opens through the v5 → v6 upgrade with its categories, rule, split, beneficiary and monthly amount intact", async () => {
     const { decoded } = await open("workspace-v5.hfw", V5_PASSPHRASE);
-    expect(decoded).toMatchObject({ fromVersion: 5, migrated: false });
+    expect(decoded).toMatchObject({ fromVersion: 5, migrated: true });
     const doc = decoded.document;
     const row = (d: string) => doc.transactions.find((t) => t.description === d);
     expect(row("SOUTH EAST WATER")?.category).toMatchObject({ categoryId: categoryByKey(doc, "water").id, source: "automatic", classifierVersion: 1 });
@@ -368,6 +375,72 @@ describe("committed v5 workspace fixture", () => {
     // The Phase 4 content is still there.
     expect(doc.links).toHaveLength(1);
     expect(doc.fxRates).toHaveLength(1);
+    expect(JSON.stringify(doc)).not.toContain("99990001");
+    // The upgrade adds the new built-in category, no tags and default cash-flow settings, and nothing else.
+    expect(categoryByKey(doc, "debt-overpayment")).toMatchObject({ group: "debt-principal", parentId: null });
+    expect(doc.transactions.every((t) => t.spendingType === null)).toBe(true);
+    expect([doc.recurring, doc.spendingTypeRules]).toEqual([[], []]);
+    expect(doc.cashflow).toEqual({ changeThresholdPercent: 10, coverExcludedAccountIds: [], essentialMonthly: null });
+  });
+});
+
+const V6_CURRENT_CSV = [
+  "Bank or provider,Account nickname,Account type,Currency,Account or card number,Statement start date,Statement end date,Statement issue date,Opening balance,Closing balance,Total money in,Total money out,Transaction date,Posting date,Description,Money in,Money out,Running balance,Type code,Reference,Page",
+  "SYNTHETIC BANK A,SYNTHETIC Joint current,current,GBP,99990001,01/06/2026,30/06/2026,,,,,,02/06/2026,,SOUTH EAST WATER,,33.40,,DD,,1",
+  ",,,,,,,,,,,,05/06/2026,,SYNTHETIC CHURCH TITHE,,50.00,,SO,,1",
+  ",,,,,,,,,,,,18/06/2026,,SYNTHETIC SOFA SHOP,,900.00,,DEB,,1",
+  ",,,,,,,,,,,,20/06/2026,,TESCO STORES 9999,,61.00,,DEB,,1",
+].join("\r\n");
+
+/** Phase 6 additions on top of the Phase 5 content. */
+async function buildV6Document() {
+  let doc = await buildV5Document();
+  const read = await readStatementFile(doc, "SYNTHETIC-current-2026-06.csv", utf8Encode(V6_CURRENT_CSV));
+  if (read.outcome.kind !== "parsed") throw new Error("fixture statement did not parse");
+  doc = importStatements(doc, [{ fileName: read.fileName, sha256: read.sha256, parsed: read.outcome.parsed, identity: await identityFor(doc, read.outcome.parsed), chosenAccountId: null }], T0).doc;
+  const sofa = doc.transactions.find((t) => t.description === "SYNTHETIC SOFA SHOP");
+  if (!sofa) throw new Error("fixture setup failed: sofa");
+  doc = setSpendingType(doc, [sofa.id], "exceptional", T0);
+  doc = saveTagRule(doc, "SOUTH EAST WATER", "out", "routine", T0).doc;
+  const current = doc.accounts.find((a) => a.type === "current");
+  if (!current) throw new Error("fixture setup failed: account");
+  doc = decideSeries(doc, { payeeKey: "SYNTHETIC CHURCH TITHE", mergedKeys: ["SYNTHETIC CHURCH OFFERING"], direction: "out", currency: "GBP", accountId: current.id, amountMin: 4000, amountMax: 6000, name: "SYNTHETIC Tithe", frequency: "monthly", essential: true }, "confirmed", T0).doc;
+  doc = decideSeries(doc, { payeeKey: "TESCO STORES", direction: "out", currency: "GBP", accountId: null, amountMin: null, amountMax: null, name: "SYNTHETIC Groceries", frequency: null, essential: false }, "stopped", T0).doc;
+  const savingsAccount = doc.accounts.find((a) => a.type === "savings") ?? current;
+  doc = setCoverAccount(doc, savingsAccount.id, false, T0);
+  doc = addEarmark(doc, { accountId: current.id, currency: "GBP", amount: 50000, purpose: "SYNTHETIC holiday", kind: "reserve", from: "2026-06-01" as LocalDate, until: null }, T0).doc;
+  doc = setEssentialMonthly(doc, { currency: "GBP", amount: 180000 }, T0);
+  doc = setChangeThreshold(doc, 15, T0);
+  return doc;
+}
+
+describe("committed v6 workspace fixture (frozen)", () => {
+  it("exists and has production key settings", async () => {
+    expect(existsSync(fixture("workspace-v6.hfw"))).toBe(true);
+    const { header } = await open("workspace-v6.hfw", V6_PASSPHRASE);
+    expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
+  });
+
+  it("opens through the v6 → v7 upgrade with its regular payments, tags and cover settings intact, its reserve now an earmark", async () => {
+    const { decoded } = await open("workspace-v6.hfw", V6_PASSPHRASE);
+    expect(decoded).toMatchObject({ fromVersion: 6, migrated: true });
+    const doc = decoded.document;
+    expect(doc.transactions.find((t) => t.description === "SYNTHETIC SOFA SHOP")?.spendingType).toBe("exceptional");
+    expect(doc.spendingTypeRules).toEqual([expect.objectContaining({ payeeKey: "SOUTH EAST WATER", direction: "out", type: "routine" })]);
+    expect(doc.recurring).toEqual([
+      expect.objectContaining({ name: "SYNTHETIC Tithe", state: "confirmed", essential: true, frequency: "monthly", mergedKeys: ["SYNTHETIC CHURCH OFFERING"], amountMin: 4000, amountMax: 6000 }),
+      expect.objectContaining({ name: "SYNTHETIC Groceries", state: "stopped", frequency: null, accountId: null }),
+    ]);
+    expect(doc.cashflow).toMatchObject({ changeThresholdPercent: 15, essentialMonthly: { currency: "GBP", amount: 180000 }, coverExcludedAccountIds: [expect.any(String)] });
+    expect(doc.cashflow).not.toHaveProperty("coverReserves");
+    expect(doc.earmarks).toEqual([
+      expect.objectContaining({ id: expect.stringMatching(/^ear_/), amount: 50000, currency: "GBP", purpose: "SYNTHETIC holiday", kind: "reserve", status: "active", statusDate: null, until: null, from: doc.createdAt.slice(0, 10) }),
+    ]);
+    expect(doc.earmarks[0]?.accountId).toBe(doc.accounts.find((a) => a.type === "current")?.id);
+    expect([doc.assets, doc.liabilities, doc.valuations]).toEqual([[], [], []]);
+    // Earlier content is still there.
+    expect(doc.rules).toHaveLength(1);
+    expect(doc.links).toHaveLength(1);
     expect(JSON.stringify(doc)).not.toContain("99990001");
   });
 });

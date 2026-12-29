@@ -18,6 +18,14 @@
  *    into parts, the owner's matching rules, beneficiaries of giving and
  *    support, and optional monthly amounts per category. The owner's
  *    "counts as" choice from version 4 becomes an owner category.
+ * - Data version 6 (Phase 6, cash flow): spending-type tags, regular
+ *    payments the owner decided about, payee tags and cash-flow settings.
+ *  - Data version 7 (Phase 7, holdings and property): assets and debts with
+ *    their details (linked to a statement account when there is one), dated
+ *    valuation observations that are never overwritten, dated rate periods,
+ *    mortgage terms and events, optional investment lines and asset-class
+ *    split, and earmarks (money set aside), which replace the version 6
+ *    cover reserves.
  * Each version is reached from the previous one by a numbered migration
  * (./migrate.ts), never by silently changing an existing version.
  */
@@ -26,7 +34,7 @@ import type { Id } from "../ids";
 import type { CurrencyCode } from "../money";
 
 export const WORKSPACE_SCHEMA = "household-finance/workspace";
-export const CURRENT_SCHEMA_VERSION = 6;
+export const CURRENT_SCHEMA_VERSION = 7;
 
 export const AUTO_LOCK_DEFAULT_MINUTES = 10;
 export const AUTO_LOCK_MIN_MINUTES = 1;
@@ -613,6 +621,14 @@ export type AuditAction =
   | "recurring.removed"
   | "spending-type.changed"
   | "cashflow.settings"
+  | "holding.saved"
+  | "holding.removed"
+  | "valuation.saved"
+  | "valuation.corrected"
+  | "valuation.removed"
+  | "earmark.saved"
+  | "earmark.removed"
+  | "workbook.imported"
   | "change.undone";
 
 export const AUDIT_ACTIONS: readonly AuditAction[] = [
@@ -660,6 +676,14 @@ export const AUDIT_ACTIONS: readonly AuditAction[] = [
   "recurring.removed",
   "spending-type.changed",
   "cashflow.settings",
+  "holding.saved",
+  "holding.removed",
+  "valuation.saved",
+  "valuation.corrected",
+  "valuation.removed",
+  "earmark.saved",
+  "earmark.removed",
+  "workbook.imported",
   "change.undone",
 ];
 
@@ -871,32 +895,252 @@ export interface SpendingTypeRule {
   readonly createdAt: IsoInstant;
 }
 
-/** Cash set aside that isn't available for essential cover (§8.6 "deduct genuine linked reserves"). */
-export interface CoverReserve {
-  readonly id: Id<"reserve">;
-  /** The account holding it, or null for "across my accounts". */
-  readonly accountId: Id<"account"> | null;
-  readonly currency: CurrencyCode;
-  /** Positive minor units. */
-  readonly amount: number;
-  readonly note: string;
-}
-
 export interface CashflowSettings {
   /** A regular payment's amount counts as changed when it moves by more than this (whole percent, 1–100). */
   readonly changeThresholdPercent: number;
   /** Accounts the owner says can't be used now (notice, restricted, someone else's money). */
   readonly coverExcludedAccountIds: readonly Id<"account">[];
-  readonly coverReserves: readonly CoverReserve[];
   /** The owner's own monthly essential amount, used instead of the history when set. */
   readonly essentialMonthly: { readonly currency: CurrencyCode; readonly amount: number } | null;
 }
 
-export const DEFAULT_CASHFLOW_SETTINGS: CashflowSettings = { changeThresholdPercent: 10, coverExcludedAccountIds: [], coverReserves: [], essentialMonthly: null };
+export const DEFAULT_CASHFLOW_SETTINGS: CashflowSettings = { changeThresholdPercent: 10, coverExcludedAccountIds: [], essentialMonthly: null };
 export const MAX_RECURRING = 2_000;
 export const MAX_TAG_RULES = 2_000;
-export const MAX_COVER_RESERVES = 200;
 export const MAX_MERGED_KEYS = 20;
+
+
+// ── Holdings, valuations and money set aside (PRD §9, §10; data version 7) ──
+
+/** What an asset is (PRD §9.1 "proper investment breakdowns … extensible other types"). */
+export type AssetType =
+  | "current"
+  | "easy-access"
+  | "notice"
+  | "fixed-term"
+  | "cash-isa"
+  | "lifetime-isa"
+  | "stocks-isa"
+  | "general-investment"
+  | "funds-shares-bonds"
+  | "pension"
+  | "property"
+  | "vehicle"
+  | "business"
+  | "other-asset";
+export const ASSET_TYPES: readonly AssetType[] = [
+  "current",
+  "easy-access",
+  "notice",
+  "fixed-term",
+  "cash-isa",
+  "lifetime-isa",
+  "stocks-isa",
+  "general-investment",
+  "funds-shares-bonds",
+  "pension",
+  "property",
+  "vehicle",
+  "business",
+  "other-asset",
+];
+
+export type DebtType = "mortgage" | "secured-loan" | "personal-loan" | "car-finance" | "credit-card" | "overdraft" | "student-loan" | "family-loan" | "other-debt";
+export const DEBT_TYPES: readonly DebtType[] = ["mortgage", "secured-loan", "personal-loan", "car-finance", "credit-card", "overdraft", "student-loan", "family-loan", "other-debt"];
+
+/** How soon the money can be used (§9.3 "currently accessible cash"). */
+export type Access = "instant" | "notice" | "fixed-term" | "locked" | "unknown";
+export const ACCESS_LEVELS: readonly Access[] = ["instant", "notice", "fixed-term", "locked", "unknown"];
+
+export type AssetClass = "cash" | "bonds" | "uk-shares" | "global-shares" | "property-funds" | "multi-asset" | "other";
+export const ASSET_CLASSES: readonly AssetClass[] = ["cash", "bonds", "uk-shares", "global-shares", "property-funds", "multi-asset", "other"];
+
+export type HoldingStatus = "active" | "closed";
+export const HOLDING_STATUSES: readonly HoldingStatus[] = ["active", "closed"];
+
+/** Part of an investment's underlying exposure, in whole percent (the slices add up to 100). */
+export interface AllocationSlice {
+  readonly assetClass: AssetClass;
+  readonly percent: number;
+}
+
+/** An optional individual fund, share or bond line inside an investment account (owner's choice). */
+export interface InvestmentLine {
+  readonly id: Id<"holdingLine">;
+  readonly name: string;
+  readonly assetClass: AssetClass;
+  /** Units held as an exact decimal, or null when not recorded. */
+  readonly units: string | null;
+  /** Value in the holding's currency (minor units, not negative) on `date`. */
+  readonly value: number;
+  readonly date: LocalDate;
+}
+
+export type RateKind = "fixed" | "variable" | "tracker";
+export const RATE_KINDS: readonly RateKind[] = ["fixed", "variable", "tracker"];
+/** Supplied = a contractual or quoted rate; assumed = the owner's assumption for planning (never shown as actual). */
+export type RateSource = "supplied" | "assumed";
+export const RATE_SOURCES: readonly RateSource[] = ["supplied", "assumed"];
+
+/**
+ * A dated interest rate (§9.2 "contractual quoted annual rate and basis",
+ * §10.2 "several rate periods … never replace historical rates"). The rate is
+ * an exact annual percentage ("4.29"), or null when the period is known but
+ * its rate isn't (e.g. the rate after a fix ends).
+ */
+export interface RatePeriod {
+  readonly id: Id<"ratePeriod">;
+  readonly from: LocalDate;
+  /** Last day of the period, or null when open-ended. */
+  readonly until: LocalDate | null;
+  readonly kind: RateKind;
+  readonly annualRate: string | null;
+  readonly source: RateSource;
+  readonly note: string;
+}
+
+export interface Asset {
+  readonly id: Id<"asset">;
+  readonly type: AssetType;
+  readonly nickname: string;
+  readonly provider: string | null;
+  readonly currency: CurrencyCode;
+  readonly ownerIds: readonly Id<"person">[];
+  /** The statement account this is (balances then come from statements); null for a holding with no statements. */
+  readonly accountId: Id<"account"> | null;
+  readonly inHousehold: boolean;
+  readonly access: Access;
+  /** Notice period, penalties or restrictions, in the owner's words. */
+  readonly accessNote: string;
+  readonly status: HoldingStatus;
+  readonly openedOn: LocalDate | null;
+  readonly closedOn: LocalDate | null;
+  /** Savings rate history (optional). */
+  readonly rates: readonly RatePeriod[];
+  readonly allocation: readonly AllocationSlice[];
+  readonly lines: readonly InvestmentLine[];
+  /** Property only: the owner confirmed there is no mortgage (§10.1 "do not infer absence of debt"). */
+  readonly noMortgage: boolean;
+  readonly createdAt: IsoInstant;
+  readonly updatedAt: IsoInstant;
+}
+
+export type RepaymentType = "repayment" | "interest-only" | "mixed";
+export const REPAYMENT_TYPES: readonly RepaymentType[] = ["repayment", "interest-only", "mixed"];
+export type InterestMethod = "monthly" | "daily" | "unknown";
+export const INTEREST_METHODS: readonly InterestMethod[] = ["monthly", "daily", "unknown"];
+
+export type DebtEventKind = "overpayment" | "payment-holiday" | "instalment-change" | "fee-paid" | "fee-added";
+export const DEBT_EVENT_KINDS: readonly DebtEventKind[] = ["overpayment", "payment-holiday", "instalment-change", "fee-paid", "fee-added"];
+
+/** A dated change to a loan: lump sum, holiday month, new instalment, or a fee paid or added to the balance. */
+export interface DebtEvent {
+  readonly id: Id<"debtEvent">;
+  readonly date: LocalDate;
+  readonly kind: DebtEventKind;
+  /** Positive minor units; null only for a payment holiday. */
+  readonly amount: number | null;
+  readonly note: string;
+}
+
+/** Contractual terms of a mortgage or loan, as far as the owner knows them (§10.1, §10.2). */
+export interface DebtTerms {
+  readonly repayment: RepaymentType;
+  /** Mixed: the part of the balance on interest only. */
+  readonly interestOnlyPart: number | null;
+  /** The monthly instalment, or null to calculate it from balance, rate and term. */
+  readonly instalment: number | null;
+  readonly paymentDay: number | null;
+  readonly firstPaymentDate: LocalDate | null;
+  readonly maturityDate: LocalDate | null;
+  readonly interestMethod: InterestMethod;
+  readonly ratePeriods: readonly RatePeriod[];
+  /** Overpayments allowed each year without a charge, as a percentage of the balance. */
+  readonly overpaymentAllowance: string | null;
+  /** Early repayment charge percentage and the date it ends. */
+  readonly earlyRepaymentCharge: string | null;
+  readonly earlyRepaymentUntil: LocalDate | null;
+  readonly events: readonly DebtEvent[];
+  /** The confirmed regular payment that pays this loan (links bank instalments; never a second expense). */
+  readonly paymentSeriesId: Id<"recurring"> | null;
+}
+
+export interface Liability {
+  readonly id: Id<"liability">;
+  readonly type: DebtType;
+  readonly nickname: string;
+  readonly provider: string | null;
+  readonly currency: CurrencyCode;
+  readonly ownerIds: readonly Id<"person">[];
+  readonly accountId: Id<"account"> | null;
+  readonly inHousehold: boolean;
+  readonly status: HoldingStatus;
+  readonly openedOn: LocalDate | null;
+  readonly closedOn: LocalDate | null;
+  /** The property this mortgage or secured loan is on. */
+  readonly propertyId: Id<"asset"> | null;
+  readonly terms: DebtTerms | null;
+  readonly createdAt: IsoInstant;
+  readonly updatedAt: IsoInstant;
+}
+
+export type ValuationSource = "owner" | "lender" | "provider" | "valuer" | "workbook";
+export const VALUATION_SOURCES: readonly ValuationSource[] = ["owner", "lender", "provider", "valuer", "workbook"];
+
+/**
+ * A dated value of an asset or outstanding balance of a debt (§9.1 "preserve
+ * the historical observations"). Never edited in place: a correction is a new
+ * observation that names the one it corrects, so the history stays visible.
+ */
+export interface Valuation {
+  readonly id: Id<"valuation">;
+  readonly holdingId: Id<"asset"> | Id<"liability">;
+  readonly date: LocalDate;
+  /** Minor units: an asset's value, or the amount owed on a debt (not negative). */
+  readonly amount: number;
+  readonly source: ValuationSource;
+  readonly note: string;
+  /** The observation this one corrects, or null. */
+  readonly corrects: Id<"valuation"> | null;
+  readonly createdAt: IsoInstant;
+}
+
+export type EarmarkKind = "goal" | "obligation" | "reserve" | "other";
+export const EARMARK_KINDS: readonly EarmarkKind[] = ["goal", "obligation", "reserve", "other"];
+export type EarmarkStatus = "active" | "released" | "fulfilled";
+export const EARMARK_STATUSES: readonly EarmarkStatus[] = ["active", "released", "fulfilled"];
+
+/**
+ * Money set aside from accessible cash (§9.3): reduces uncommitted cash and
+ * essential spending cover, never net worth. Dated, so historical positions
+ * use the earmarks of their own date.
+ */
+export interface Earmark {
+  readonly id: Id<"earmark">;
+  /** The account it's held in, or null for the shared pool of accessible cash in that currency. */
+  readonly accountId: Id<"account"> | null;
+  readonly currency: CurrencyCode;
+  readonly amount: number;
+  readonly purpose: string;
+  readonly kind: EarmarkKind;
+  readonly from: LocalDate;
+  /** Optional planned release date. */
+  readonly until: LocalDate | null;
+  readonly status: EarmarkStatus;
+  /** When it was released or fulfilled. */
+  readonly statusDate: LocalDate | null;
+  readonly createdAt: IsoInstant;
+}
+
+export const MAX_ASSETS = 1_000;
+export const MAX_LIABILITIES = 1_000;
+export const MAX_VALUATIONS = 50_000;
+export const MAX_EARMARKS = 500;
+export const MAX_RATE_PERIODS = 100;
+export const MAX_DEBT_EVENTS = 1_000;
+export const MAX_INVESTMENT_LINES = 500;
+/** An exact annual percentage: up to 3 digits and 4 decimals ("4.29", "0", "12.5"). */
+export const PERCENT_TEXT = /^(0|[1-9]\d{0,2})(\.\d{1,4})?$/;
 
 /** Audit entries never contain passphrases, file paths or financial values. */
 export interface AuditEntry {
@@ -935,5 +1179,9 @@ export interface WorkspaceDocument {
   readonly recurring: readonly RecurringSeries[];
   readonly spendingTypeRules: readonly SpendingTypeRule[];
   readonly cashflow: CashflowSettings;
+  readonly assets: readonly Asset[];
+  readonly liabilities: readonly Liability[];
+  readonly valuations: readonly Valuation[];
+  readonly earmarks: readonly Earmark[];
   readonly audit: readonly AuditEntry[];
 }
