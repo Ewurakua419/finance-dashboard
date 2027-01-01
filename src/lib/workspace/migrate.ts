@@ -203,8 +203,28 @@ export function migrateV6ToV7(document: Record<string, unknown>): Record<string,
   return { ...document, schemaVersion: 7, cashflow: nextCashflow, assets: [], liabilities: [], valuations: [], earmarks };
 }
 
+/**
+ * Version 7 → 8 (Phase 8, planning): children, goals, milestones,
+ * allocations and planned items start empty, and the planning settings start
+ * with no inflation rate (never filled in for the owner), the "plans +
+ * regular payments + normal month" forecast basis with no months or method
+ * chosen, and a 24-month horizon. Nothing existing changes.
+ */
+export function migrateV7ToV8(document: Record<string, unknown>): Record<string, unknown> {
+  return {
+    ...document,
+    schemaVersion: 8,
+    planning: { inflationRate: null, inflationBaseDate: null, inflationPeriods: [], forecastBasis: "normal-month", normalMonths: null, normalMethod: null, horizonMonths: 24 },
+    children: [],
+    goals: [],
+    milestones: [],
+    allocations: [],
+    plannedItems: [],
+  };
+}
+
 /** Registry keyed by the version a migration upgrades FROM. */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: migrateV2ToV3, 3: migrateV3ToV4, 4: migrateV4ToV5, 5: migrateV5ToV6, 6: migrateV6ToV7 };
+export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: migrateV2ToV3, 3: migrateV3ToV4, 4: migrateV4ToV5, 5: migrateV5ToV6, 6: migrateV6ToV7, 7: migrateV7ToV8 };
 
 export class NewerWorkspaceError extends Error {
   constructor(readonly version: number) {

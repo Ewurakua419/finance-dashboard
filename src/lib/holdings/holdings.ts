@@ -25,7 +25,6 @@ import {
   PERCENT_TEXT,
   PROVIDER_MAX_LENGTH,
   type Access,
-  type Account,
   type AccountType,
   type AllocationSlice,
   type Asset,

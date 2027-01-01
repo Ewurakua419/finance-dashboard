@@ -38,6 +38,14 @@
  *    details (access), a property with a part-and-part mortgage (dated rate
  *    periods, a payment holiday, a fee added, a linked regular payment), a
  *    credit-card debt, and money set aside (one used for its purpose).
+ *    FROZEN since Phase 8. It must open through the v7 → v8 migration with
+ *    empty planning records and the default planning assumptions.
+ *  - workspace-v8.hfw: data version 8 (Phase 8): the Phase 7 content built
+ *    with this build, plus household inflation with a later change, the
+ *    forecast basis and normal-month choice, a child linked to a beneficiary,
+ *    an education goal with planned saving and termly milestones, a household
+ *    goal, an unlinked milestone, money set aside shared between two goals,
+ *    and planned items (one ending a regular payment).
  *    CURRENT. To regenerate it (only when deliberately starting a new fixture
  *    generation, never to "fix" a failing test):
  *      UPDATE_WORKSPACE_FIXTURE=1 npx vitest run tests/unit/workspace-fixture.test.ts
@@ -63,6 +71,7 @@ import { addBeneficiary, addCategory, categoryByKey, draftFromTransaction, saveR
 import { confirmMatches, dismissSuggestion, saveFxRate } from "@/lib/reconcile";
 import { decideSeries, saveTagRule, setChangeThreshold, setCoverAccount, setEssentialMonthly, setSpendingType } from "@/lib/cashflow";
 import { addAsset, addDebtEvent, addEarmark, addPropertyWithMortgages, correctValue, effectiveValuations, holdingForAccount, setEarmarkStatus, setRates } from "@/lib/holdings";
+import { addPlannedItem, addMilestone, createGuidedPlan, addGoal, setAllocation, setPlanningSettings } from "@/lib/planning";
 import { savePdfLayout } from "@/lib/pdf";
 import { CURRENT_SCHEMA_VERSION, createWorkspaceDocument, decodeDocument, encodeDocument, setAutoLockMinutes } from "@/lib/workspace";
 import { layoutFromPreview, nodePdfReader } from "../support/pdf";
@@ -78,6 +87,7 @@ const V4_PASSPHRASE = "SYNTHETIC fixture passphrase v4";
 const V5_PASSPHRASE = "SYNTHETIC fixture passphrase v5";
 const V6_PASSPHRASE = "SYNTHETIC fixture passphrase v6";
 const V7_PASSPHRASE = "SYNTHETIC fixture passphrase v7";
+const V8_PASSPHRASE = "SYNTHETIC fixture passphrase v8";
 
 async function open(name: string, passphrase: string) {
   const bytes = toBytes(await readFile(fixture(name)));
@@ -485,23 +495,19 @@ async function buildV7Document() {
   return doc;
 }
 
-describe("committed v7 workspace fixture (current)", () => {
-  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v7 fixture", async () => {
-    const master = await deriveMasterKey(V7_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
-    await writeFile(fixture("workspace-v7.hfw"), await encryptWorkspace(encodeDocument(await buildV7Document()), master));
-  });
-
+describe("committed v7 workspace fixture (frozen)", () => {
   it("exists and has production key settings", async () => {
     expect(existsSync(fixture("workspace-v7.hfw"))).toBe(true);
     const { header } = await open("workspace-v7.hfw", V7_PASSPHRASE);
     expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
   });
 
-  it("opens with this build with its holdings, terms, corrected value and money set aside intact", async () => {
+  it("opens through the v7 → v8 upgrade with its holdings, terms, corrected value and money set aside intact", async () => {
     const { decoded } = await open("workspace-v7.hfw", V7_PASSPHRASE);
-    expect(decoded).toMatchObject({ fromVersion: 7, migrated: false });
-    expect(CURRENT_SCHEMA_VERSION).toBe(7);
+    expect(decoded).toMatchObject({ fromVersion: 7, migrated: true });
     const doc = decoded.document;
+    expect([doc.children, doc.goals, doc.milestones, doc.allocations, doc.plannedItems]).toEqual([[], [], [], [], []]);
+    expect(doc.planning).toEqual({ inflationRate: null, inflationBaseDate: null, inflationPeriods: [], forecastBasis: "normal-month", normalMonths: null, normalMethod: null, horizonMonths: 24 });
     const isa = doc.assets.find((a) => a.nickname === "SYNTHETIC ISA");
     expect(isa).toMatchObject({ type: "stocks-isa", allocation: [{ assetClass: "global-shares", percent: 80 }, { assetClass: "bonds", percent: 20 }], ownerIds: [doc.persons[0]?.id] });
     expect(doc.valuations.filter((v) => v.holdingId === isa?.id).map((v) => [v.amount, v.corrects === null])).toEqual([[1_200_000, true], [1_210_000, false]]);
@@ -515,6 +521,83 @@ describe("committed v7 workspace fixture (current)", () => {
     // Earlier content is still there.
     expect(doc.recurring).toHaveLength(2);
     expect(doc.rules).toHaveLength(1);
+    expect(JSON.stringify(doc)).not.toContain("99990001");
+  });
+});
+
+/** Phase 8 additions on top of the Phase 7 content. */
+async function buildV8Document() {
+  let doc = await buildV7Document();
+  const d = (x: string) => x as LocalDate;
+  const beneficiary = addBeneficiary(doc, { nickname: "SYNTHETIC Ama", kind: "family", country: "GH", recurrence: "recurring", commitment: "committed", note: "" }, T0);
+  doc = beneficiary.doc;
+  const person = doc.persons[0];
+  const tithe = doc.recurring.find((r) => r.name === "SYNTHETIC Groceries");
+  if (!person || !tithe) throw new Error("fixture setup failed: Phase 7 content");
+  doc = setPlanningSettings(doc, { inflationRate: "3", inflationBaseDate: d("2026-12-01"), inflationPeriods: [{ from: d("2028-01-01"), rate: "2.5" }], forecastBasis: "normal-month", normalMonths: 6, normalMethod: "median", horizonMonths: 36 }, T0);
+  const household = { kind: "education" as const, currency: "GBP", target: null, targetDate: null, priceBasis: "today" as const, priceDate: d("2026-12-26"), inflation: { mode: "household" as const, rate: null }, savingFrom: null, savingUntil: null, note: "" };
+  const plan = createGuidedPlan(
+    doc,
+    {
+      child: { create: { nickname: "SYNTHETIC Ama", birthYear: 2016, beneficiaryId: beneficiary.beneficiary.id, note: "" } },
+      goal: { ...household, name: "SYNTHETIC secondary school", monthlySaving: 25_000, assumedReturn: "3.5" },
+      milestones: [
+        { name: "SYNTHETIC enrolment fee", currency: "GBP", amount: 150_000, frequency: "once", date: d("2027-06-01"), until: null, priceBasis: "quoted", priceDate: d("2026-12-26"), inflation: { mode: "none", rate: null }, verification: "confirmed", note: "" },
+        { name: "SYNTHETIC term fees", currency: "GBP", amount: 600_000, frequency: "termly", date: d("2027-09-01"), until: d("2034-07-31"), priceBasis: "today", priceDate: d("2026-12-26"), inflation: { mode: "own", rate: "5" }, verification: "estimate", note: "" },
+      ],
+    },
+    T0,
+  );
+  doc = plan.doc;
+  const home = addGoal(doc, { ...household, name: "SYNTHETIC house deposit", childId: null, kind: "home", target: 3_000_000, targetDate: d("2030-01-01"), monthlySaving: null, assumedReturn: null }, T0);
+  doc = home.doc;
+  doc = addMilestone(doc, { goalId: null, name: "SYNTHETIC wedding gift", currency: "GHS", amount: 500_000, frequency: "once", date: d("2027-08-01"), until: null, priceBasis: "quoted", priceDate: d("2026-12-26"), inflation: { mode: "none", rate: null }, verification: "estimate", note: "" }, T0).doc;
+  const pot = addEarmark(doc, { accountId: null, currency: "GBP", amount: 800_000, purpose: "SYNTHETIC family pot", kind: "goal", from: d("2026-12-01"), until: null }, T0);
+  doc = setAllocation(pot.doc, pot.earmark.id, plan.goal.id, 500_000, T0);
+  doc = setAllocation(doc, pot.earmark.id, home.goal.id, 200_000, T0);
+  const base = { currency: "GBP", priceBasis: "quoted" as const, priceDate: d("2026-12-26"), inflation: { mode: "household" as const, rate: null }, note: "" };
+  doc = addPlannedItem(doc, { ...base, name: "SYNTHETIC car replacement", direction: "out", amount: 1_200_000, frequency: "once", start: d("2028-03-01"), end: null, flexibility: "flexible", personId: person.id, replacesSeriesId: null }, T0).doc;
+  doc = addPlannedItem(doc, { ...base, name: "SYNTHETIC groceries move", direction: "out", amount: 0, frequency: "once", start: d("2027-04-01"), end: null, flexibility: "essential", personId: null, replacesSeriesId: tithe.id }, T0).doc;
+  return doc;
+}
+
+describe("committed v8 workspace fixture (current)", () => {
+  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v8 fixture", async () => {
+    const master = await deriveMasterKey(V8_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
+    await writeFile(fixture("workspace-v8.hfw"), await encryptWorkspace(encodeDocument(await buildV8Document()), master));
+  });
+
+  it("exists and has production key settings", async () => {
+    expect(existsSync(fixture("workspace-v8.hfw"))).toBe(true);
+    const { header } = await open("workspace-v8.hfw", V8_PASSPHRASE);
+    expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
+  });
+
+  it("opens with this build with its assumptions, child, goals, milestones, allocations and planned items intact", async () => {
+    const { decoded } = await open("workspace-v8.hfw", V8_PASSPHRASE);
+    expect(decoded).toMatchObject({ fromVersion: 8, migrated: false });
+    expect(CURRENT_SCHEMA_VERSION).toBe(8);
+    const doc = decoded.document;
+    expect(doc.planning).toEqual({ inflationRate: "3", inflationBaseDate: "2026-12-01", inflationPeriods: [{ from: "2028-01-01", rate: "2.5" }], forecastBasis: "normal-month", normalMonths: 6, normalMethod: "median", horizonMonths: 36 });
+    const ama = doc.children[0];
+    expect(ama).toMatchObject({ nickname: "SYNTHETIC Ama", birthYear: 2016, beneficiaryId: doc.beneficiaries.find((b) => b.nickname === "SYNTHETIC Ama")?.id });
+    const school = doc.goals.find((g) => g.name === "SYNTHETIC secondary school");
+    expect(school).toMatchObject({ childId: ama?.id, kind: "education", monthlySaving: 25_000, assumedReturn: "3.5", status: "active" });
+    expect(doc.goals.find((g) => g.kind === "home")).toMatchObject({ childId: null, target: 3_000_000, targetDate: "2030-01-01" });
+    expect(doc.milestones.map((m) => [m.name, m.goalId === school?.id, m.frequency, m.inflation.mode])).toEqual([
+      ["SYNTHETIC enrolment fee", true, "once", "none"],
+      ["SYNTHETIC term fees", true, "termly", "own"],
+      ["SYNTHETIC wedding gift", false, "once", "none"],
+    ]);
+    expect(doc.allocations.map((a) => a.amount)).toEqual([500_000, 200_000]);
+    expect(new Set(doc.allocations.map((a) => a.earmarkId)).size).toBe(1);
+    expect(doc.plannedItems.map((p) => [p.name, p.amount, p.replacesSeriesId === doc.recurring.find((r) => r.name === "SYNTHETIC Groceries")?.id, p.personId === doc.persons[0]?.id])).toEqual([
+      ["SYNTHETIC car replacement", 1_200_000, false, true],
+      ["SYNTHETIC groceries move", 0, true, false],
+    ]);
+    // Earlier content is still there.
+    expect(doc.liabilities.find((l) => l.type === "mortgage")?.terms?.ratePeriods).toHaveLength(2);
+    expect(doc.earmarks).toHaveLength(3);
     expect(JSON.stringify(doc)).not.toContain("99990001");
   });
 });

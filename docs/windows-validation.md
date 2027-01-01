@@ -180,6 +180,28 @@ Use invented figures only (names starting "SYNTHETIC"). Record outcomes only.
 | 89 | With the network **off**, repeat 77–86 | Same results |
 | 90 | **Real figures (owner only):** your real pension, ISA and mortgage | Record only whether the mortgage estimate was within £10 of your lender's statement, and whether the workbook's Summary matched the app |
 
+## Phase 8 checks: goals, plans and the forward cash flow
+
+Use invented figures only (names starting "SYNTHETIC"). Record outcomes only.
+
+| # | Check | Expected |
+|---|---|---|
+| 91 | Open **Goals & plans** | Five tabs (`#goals`, `#costs`, `#forecast`, `#projections`, `#assumptions`); with nothing recorded, Goals says so |
+| 92 | **Plan a goal step by step**: a new child, an education goal, a £1,000 one-off and £2,000 each term for 3 terms, all at today's prices | One goal under the child with 2 milestones; total cost £7,000.00; a note says household inflation isn't set |
+| 93 | On that goal, **Set money aside for this goal** £2,500 | Set aside £2,500.00, still needed £4,500.00; **Assets & debts → Money set aside** lists it, and uncommitted cash falls by £2,500 |
+| 94 | Add a second goal, then allocate the same pot to it beyond what's free | Refused: the message says how much isn't allocated to another goal |
+| 95 | **Assumptions**: household rate 5%, with 2.5% from next year | The goal's cost rises above £7,000 and its note disappears; clearing the rate while the later rate remains is refused |
+| 96 | **Remove** the child, then **Undo** | The confirmation says the goal becomes a household goal; Undo brings the child back |
+| 97 | **Planned costs**: a £5,000 one-off in two months; £400 a month coming in; £120 each quarter | Listed with direction, dates and prices |
+| 98 | **Forward cash flow** with no months chosen for the normal month | It asks you to choose the months and method; switch to **Only what I enter**: the first month below zero, the lowest point, each year's gap and a monthly sinking-fund amount appear |
+| 99 | With real statements imported in a test workspace, choose **Last 6 complete months** and **Median** in Assumptions, then the normal-month basis | Everyday spending is the normal month in **Cash flow → Spending patterns** less your confirmed regular payments, which appear on their own dates; nothing is listed twice; ending a monthly payment with a planned item lowers later months. A confirmed payment due after the last statement and by today is in **Rest of** this month, marked "due, not yet in your statements"; importing a statement that covers it removes it |
+| 100 | Forecast **Export as CSV**, open in Excel 2016 | Privacy warning first; amounts are numbers (negative amounts too); an item named `=1+1` opens as text |
+| 101 | **Savings projections**: £10,000, £100 a month, 5%, 10 years, 2% inflation | £31,725.26; paid in £12,000.00; assumed growth £9,725.26; real return 2.94% |
+| 102 | On **Cash flow → Regular payments**, try to forget a payment that a mortgage or a planned item uses | Refused, naming what uses it; the workspace still saves |
+| 103 | Open a workspace saved by the Phase 7 build | Opens; Goals & plans is empty; the assumptions are blank |
+| 104 | With the network **off**, repeat 92–101 | Same results |
+| 105 | **Real figures (owner only):** your real goals and bills | Record only whether the forecast's first month roughly matches what you expect, and anything that looked wrong |
+
 ## Record the results
 
 | Item | Value |

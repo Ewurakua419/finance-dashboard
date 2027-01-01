@@ -23,6 +23,8 @@ src/lib/            Pure TypeScript domain code: no React. The single calculatio
   csv/              Bounded CSV decoding, parsing and safe writing (Phase 2).
   pdf/              PDF statements (Phase 3): text extraction (engine), lines and cells, table and
                     summary reading, saved PDF layouts, the redacted layout report, the browser loader.
+  planning/         Goals and plans (Phase 8): household inflation, savings projections, children,
+                    goals, milestones and allocations, goal funding, and the forward cash flow.
   storage/          FileGateway boundary and its browser implementation (the only file I/O).
   session/          Session controller: create, save, open, lock, unlock; status text; messages.
   release.ts        Release status (TEST ONLY until security gates pass).
@@ -308,6 +310,116 @@ Version 7 adds `assets`, `liabilities`, `valuations` and `earmarks`. `migrateV6T
 - notes may not contain six or more digits in a row.
 
 `workspace-v6.hfw` is now frozen, and `workspace-v7.hfw` (ISA with a split and a correction, a property with a mixed mortgage, rates, a holiday and a fee, and a fulfilled earmark) is the current fixture.
+
+### D63. Children, goals and milestones are separate records (§11.6)
+A **child** (a nickname, an optional birth year, optionally linked to the same person in Giving & support), a **goal** (an outcome, for a child or the household) and a **milestone** (a dated cost: once, monthly, quarterly, termly or yearly, with a last date) are three record types. A child can have many goals and a goal many milestones. Either can exist alone and be linked later. The owner can add each one separately, or use the guided flow: `createGuidedPlan` builds the child, the goal and its milestones as one change, so it applies whole or not at all, and the error names the milestone that's wrong.
+
+Deletes never cascade silently:
+- removing a child keeps their goals, as household goals;
+- removing a goal keeps its milestones (unlinked) and ends its allocations, but the money set aside is kept.
+
+The confirmation names what happens, and the audit entry records it. A goal's costs come from its milestones. An overall target (with a target date) is used only when the goal has none; if both are set, a note says the milestones are used.
+
+### D64. Money set aside is allocated to goals explicitly (shared pots)
+An `Allocation` is part of one earmark given to one goal, in the earmark's currency. Only allocated amounts count towards a goal, and an earmark's allocations can never add up to more than it, so a pot shared between two children is counted once.
+
+`setAllocation` works as follows:
+- it replaces that earmark–goal pair (0 removes it);
+- it refuses money that was released or used;
+- it checks the amount against what isn't already allocated to other goals.
+
+Only active earmarks, set aside on or before today, count towards funding. Earlier phases follow the same rules:
+- `updateEarmark` refuses an amount below what is allocated;
+- `removeEarmark` ends its allocations and says so.
+
+"Set money aside for this goal" creates the earmark (kind goal, from today) and its allocation in one undoable change. The money then comes off uncommitted cash in Assets & debts (D57), as any earmark does.
+
+### D65. Household inflation (§11.2)
+One household rate (`planning.inflationRate`) with optional later changes (`inflationPeriods`, each from a date). Each goal, milestone and planned item chooses how it grows:
+- the household rate;
+- its own rate;
+- none (a fixed amount).
+
+It also says whether its amount is in **today's prices** (priced at `priceDate`, grown with inflation) or **already in future money** (a quote, never grown).
+
+Future cost = amount × ∏(1 + rate)^(elapsed years in each rate period). Elapsed years are calendar years plus day fractions of their own year, so 1 January to 1 January is exactly one year.
+
+A blank household rate means **not set**. That is different from 0%, and the app never fills one in. Amounts that would use it stay at today's prices, with a note pointing to Assumptions. "Today's money" (closing balances, costs in today's money) divides by the household factor and is shown only when the rate is set. Inflation never touches history, balances, mortgage rates or property values.
+
+### D66. Goal funding simulation
+`goalFunding` runs month by month from the current month to the last payment:
+1. From the second month on, the funds grow at the monthly equivalent of the assumed return, (1 + r)^(1/12) − 1.
+2. Each payment due that month is taken from the funds, and `covered` and `uncovered` are recorded. The funds never go below zero.
+3. The planned saving is added at the month end.
+
+By default saving runs from next month and stops before the last payment. An end date the owner chooses keeps its whole month. Milestones in another currency are converted at the owner's rate nearest today; without a rate they are left out, with a note.
+
+The outputs are:
+- total cost, and cost in today's money;
+- saved (allocated, active);
+- planned saving;
+- assumed growth;
+- **still needed**, the sum of uncovered payments ("Education funds still needed" for education goals);
+- still needed in today's money;
+- unfunded today (cost in today's money less saved, ignoring future saving);
+- the first payment that can't be covered.
+
+`planOverview` totals active goals by child, by household and overall in the reporting currency. Goals with no exchange rate are counted in `missingFx`, not as zero. Milestones not linked to a goal are listed separately and count in full.
+
+### D67. Forward cash flow (§11.1)
+`forwardCashFlow` runs in the reporting currency, month by month for the owner's horizon (1–50 years). It starts from **uncommitted cash today**; a shortfall counts as negative. The first row is the rest of the current month. The owner chooses the basis (`planning.forecastBasis`):
+- **normal-month:** planned items, confirmed regular payments on their dates, and the normal month of everyday spending (the owner's months and method, grown by household inflation and pro-rated in the first row). The rows of confirmed regular payments are taken out of each month *before* the median or mean is worked out. They are therefore never counted twice, a payment that started recently is still included, and ending or replacing one lowers the forecast. Regular payments are projected at their usual amount and don't grow with inflation.
+- **entered:** only planned items, goals and confirmed regular payments of every frequency. There is no everyday spending, and a warning says so.
+
+In both bases:
+- **Regular payments.** Only confirmed series are used (detected ones are counted in a warning). Income series must have the income role; own-account transfers and card repayments are skipped.
+- **Due since the last statement.** The starting balance stops at each account's last statement. Confirmed payments and income due after it, up to and including today, are therefore added to the first row and marked `due` ("due, not yet in your statements"). `SeriesView.statementsTo` gives the cut-off; it ignores rows typed by hand, because the balance does too. A payment typed by hand after the cut-off counts at its own date and amount instead of the expected one. A planned item that replaces a payment uses the same cut-off. Each line drops out once a statement covers its date. Statements more than 31 days old give a warning, because everyday spending since then isn't included.
+- **Loans.** After today, a series linked to a loan uses the amortisation schedule's payments (D58); a payment already due uses its usual amount. If the schedule stops (an unknown rate, for example), the regular payment is used and the reason is a warning.
+- **Possible problems are named.** A payment that may have ended, a goal milestone with no exchange rate, and regular saving alongside planned goal saving (possibly the same money) each give a warning.
+- **Replaced payments.** A planned item that replaces a series stops it from the item's start. An amount of 0 just ends it.
+- **Goals.** Goal saving goes out at each month end. Goal payments the funds can't cover go out on their dates. Unlinked milestones go out in full. Payments covered by money set aside are not cash-flow items: that money is already outside the starting cash.
+
+The outputs are:
+- the monthly table (opening, in, out, closing, and closing in today's money);
+- the line items;
+- the first month below zero and the lowest point;
+- each year's gap (the extra cash needed for the balance never to go below zero in that year);
+- annual and quarterly bills with a monthly sinking-fund amount;
+- average planned in and out against normal income and spending from history;
+- warnings.
+
+Every date is computed from its anchor (`datesFrom`), so a 31st doesn't drift. The CSV export goes through the formula-safe writer: text is neutralised, and amounts are plain numbers.
+
+### D68. Savings projection (§11.5)
+`futureValue` uses the PRD formula exactly: monthly return m = (1 + r)^(1/12) − 1, value = P(1 + m)^n + C((1 + m)^n − 1) / m, and P + C·n when m = 0. `projectSavings` separates contributions from growth and gives the real value (÷ (1 + inflation)^years) separately. Nominal and real values are never added together. The Projections tab is a calculator and saves nothing. A return is always labelled as the owner's assumption.
+
+### D69. Links into earlier phases stay valid
+Planning records point at beneficiaries, people, regular payments and earmarks. Every delete in those phases keeps the saved file valid:
+- `removeBeneficiary` unlinks the child;
+- `removePerson` clears the person on planned items;
+- `removeEarmark` ends allocations;
+- `forgetSeries` **refuses** while the series is the payment for a debt or is replaced by a planned item, and says which.
+
+The last one also closes a latent Phase 7 fault: forgetting a series linked to a mortgage left a dangling `paymentSeriesId`, so every later save failed validation.
+
+### D70. Data version 8
+Version 8 adds `planning` (assumptions), `children`, `goals`, `milestones`, `allocations` and `plannedItems`. `migrateV7ToV8` adds empty arrays and the default assumptions: no inflation rate, the normal-month basis with no months or method chosen, and 24 months.
+
+Validation is strict:
+- every reference must resolve (beneficiary, child, goal, earmark, person, series);
+- a beneficiary links to at most one child;
+- each earmark–goal pair appears once, and allocations never exceed the earmark;
+- an "own" inflation mode must carry a rate, and the others must not;
+- saving dates need a monthly amount and may not end before they start;
+- a one-off has no end date, a repeating milestone needs its last date, and neither may end before it starts;
+- a planned item's amount is 0 only when it ends a regular payment;
+- later inflation rates must be in date order and need a household rate;
+- normal months are 3, 6 or 12 and are chosen together with the method;
+- the horizon is 12–600 months;
+- record limits apply (100 children, 500 goals, 2,000 milestones, 2,000 allocations, 1,000 planned items, 50 later rates);
+- notes may not contain six or more digits in a row.
+
+`workspace-v7.hfw` is now frozen and opens through the migration. `workspace-v8.hfw` is the current fixture. It holds inflation with a later change, a child linked to a beneficiary, a guided school plan with an own-rate termly milestone, a household goal, an unlinked GHS milestone, one pot shared between two goals, and planned items (one ending a regular payment).
 
 ## Build pipeline
 

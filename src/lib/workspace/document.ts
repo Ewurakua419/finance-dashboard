@@ -14,6 +14,7 @@ import {
   AUTO_LOCK_MIN_MINUTES,
   CURRENT_SCHEMA_VERSION,
   DEFAULT_CASHFLOW_SETTINGS,
+  DEFAULT_PLANNING_SETTINGS,
   NICKNAME_MAX_LENGTH,
   WORKSPACE_SCHEMA,
   type AuditAction,
@@ -77,6 +78,12 @@ export function createWorkspaceDocument(nickname: string = DEFAULT_HOUSEHOLD_NIC
     liabilities: [],
     valuations: [],
     earmarks: [],
+    planning: DEFAULT_PLANNING_SETTINGS,
+    children: [],
+    goals: [],
+    milestones: [],
+    allocations: [],
+    plannedItems: [],
     audit: [],
   };
   return appendAudit(doc, "workspace.created", "New empty workspace created.", now);

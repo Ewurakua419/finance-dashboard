@@ -24,6 +24,7 @@ export const ID_KINDS = {
   goal: "goal",
   milestone: "ms",
   earmark: "ear",
+  allocation: "alc",
   commitment: "cmt",
   scenario: "scn",
   assumptionPack: "pack",

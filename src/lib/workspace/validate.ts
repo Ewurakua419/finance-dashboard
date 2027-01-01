@@ -183,6 +183,41 @@ import {
   MAX_FX_RATES,
   MAX_LINK_LEGS,
   MAX_LINKS,
+  type Allocation,
+  type Child,
+  type Flexibility,
+  type ForecastBasis,
+  type Goal,
+  type GoalKind,
+  type GoalStatus,
+  type InflationChoice,
+  type InflationMode,
+  type Milestone,
+  type MilestoneFrequency,
+  type PlanDirection,
+  type PlanFrequency,
+  type PlannedItem,
+  type PlanningSettings,
+  type PriceBasis,
+  type Verification,
+  FLEXIBILITIES,
+  FORECAST_BASES,
+  GOAL_KINDS,
+  GOAL_STATUSES,
+  INFLATION_MODES,
+  MAX_ALLOCATIONS,
+  MAX_CHILDREN,
+  MAX_GOALS,
+  MAX_HORIZON_MONTHS,
+  MAX_INFLATION_PERIODS,
+  MAX_MILESTONES,
+  MAX_PLANNED_ITEMS,
+  MILESTONE_FREQUENCIES,
+  MIN_HORIZON_MONTHS,
+  PLAN_DIRECTIONS,
+  PLAN_FREQUENCIES,
+  PRICE_BASES,
+  VERIFICATIONS,
 } from "./schema";
 
 export class InvalidWorkspaceContentError extends Error {
@@ -1401,6 +1436,202 @@ function checkCategoryRelations(
   });
 }
 
+// ── Planning: children, goals, milestones, allocations, planned items (data version 8) ──
+
+function inflationChoice(value: unknown, path: string): InflationChoice {
+  const o = object(value, path, ["mode", "rate"]);
+  const mode = oneOf<InflationMode>(o.mode, `${path}.mode`, INFLATION_MODES);
+  const rate = optionalPercent(o.rate, `${path}.rate`);
+  if ((mode === "own") !== (rate !== null)) fail(`${path}.rate`, "is given only for the owner's own rate");
+  return { mode, rate };
+}
+
+function plainNote(value: unknown, path: string, allowEmpty = true): string {
+  const t = text(value, path, NOTE_MAX_LENGTH, allowEmpty);
+  if (LONG_NUMBER.test(t)) fail(path, "must not contain account or phone numbers");
+  return t;
+}
+
+function planningSettings(value: unknown, path: string): PlanningSettings {
+  const o = object(value, path, ["inflationRate", "inflationBaseDate", "inflationPeriods", "forecastBasis", "normalMonths", "normalMethod", "horizonMonths"]);
+  const inflationPeriods = array(o.inflationPeriods, `${path}.inflationPeriods`, MAX_INFLATION_PERIODS).map((v, i) => {
+    const q = object(v, `${path}.inflationPeriods[${i}]`, ["from", "rate"]);
+    return { from: date(q.from, `${path}.inflationPeriods[${i}].from`), rate: percentText(q.rate, `${path}.inflationPeriods[${i}].rate`) };
+  });
+  inflationPeriods.forEach((q, i) => {
+    const prev = inflationPeriods[i - 1];
+    if (prev && q.from <= prev.from) fail(`${path}.inflationPeriods[${i}].from`, "periods must be in date order, one per date");
+  });
+  const normalMonths = o.normalMonths === null ? null : (integer(o.normalMonths, `${path}.normalMonths`, 3, 12) as 3 | 6 | 12);
+  if (normalMonths !== null && ![3, 6, 12].includes(normalMonths)) fail(`${path}.normalMonths`, "expected 3, 6 or 12");
+  const normalMethod = o.normalMethod === null ? null : oneOf<"median" | "mean">(o.normalMethod, `${path}.normalMethod`, ["median", "mean"]);
+  if ((normalMonths === null) !== (normalMethod === null)) fail(`${path}.normalMethod`, "months and method are chosen together");
+  const inflationRate = optionalPercent(o.inflationRate, `${path}.inflationRate`);
+  if (inflationRate === null && inflationPeriods.length > 0) fail(`${path}.inflationPeriods`, "later rates need a household rate");
+  return {
+    inflationRate,
+    inflationBaseDate: optionalDate(o.inflationBaseDate, `${path}.inflationBaseDate`),
+    inflationPeriods,
+    forecastBasis: oneOf<ForecastBasis>(o.forecastBasis, `${path}.forecastBasis`, FORECAST_BASES),
+    normalMonths,
+    normalMethod,
+    horizonMonths: integer(o.horizonMonths, `${path}.horizonMonths`, MIN_HORIZON_MONTHS, MAX_HORIZON_MONTHS),
+  };
+}
+
+function childRecord(value: unknown, path: string): Child {
+  const o = object(value, path, ["id", "nickname", "birthYear", "beneficiaryId", "note", "createdAt", "updatedAt"]);
+  const nickname = text(o.nickname, `${path}.nickname`, 80);
+  if (LONG_NUMBER.test(nickname)) fail(`${path}.nickname`, "must not contain account or phone numbers");
+  return {
+    id: id("child", o.id, `${path}.id`),
+    nickname,
+    birthYear: o.birthYear === null ? null : integer(o.birthYear, `${path}.birthYear`, 1900, 2200),
+    beneficiaryId: optionalId("beneficiary", o.beneficiaryId, `${path}.beneficiaryId`),
+    note: plainNote(o.note, `${path}.note`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+    updatedAt: instant(o.updatedAt, `${path}.updatedAt`),
+  };
+}
+
+function goalRecord(value: unknown, path: string): Goal {
+  const o = object(value, path, ["id", "name", "childId", "kind", "currency", "target", "targetDate", "priceBasis", "priceDate", "inflation", "monthlySaving", "savingFrom", "savingUntil", "assumedReturn", "status", "note", "createdAt", "updatedAt"]);
+  const savingFrom = optionalDate(o.savingFrom, `${path}.savingFrom`);
+  const savingUntil = optionalDate(o.savingUntil, `${path}.savingUntil`);
+  if (savingFrom && savingUntil && savingUntil < savingFrom) fail(`${path}.savingUntil`, "is before the saving starts");
+  const monthlySaving = o.monthlySaving === null ? null : positiveMinor(o.monthlySaving, `${path}.monthlySaving`);
+  if (monthlySaving === null && (savingFrom !== null || savingUntil !== null)) fail(`${path}.savingFrom`, "saving dates need a monthly amount");
+  return {
+    id: id("goal", o.id, `${path}.id`),
+    name: plainNote(o.name, `${path}.name`, false),
+    childId: optionalId("child", o.childId, `${path}.childId`),
+    kind: oneOf<GoalKind>(o.kind, `${path}.kind`, GOAL_KINDS),
+    currency: currency(o.currency, `${path}.currency`),
+    target: o.target === null ? null : positiveMinor(o.target, `${path}.target`),
+    targetDate: optionalDate(o.targetDate, `${path}.targetDate`),
+    priceBasis: oneOf<PriceBasis>(o.priceBasis, `${path}.priceBasis`, PRICE_BASES),
+    priceDate: date(o.priceDate, `${path}.priceDate`),
+    inflation: inflationChoice(o.inflation, `${path}.inflation`),
+    monthlySaving,
+    savingFrom,
+    savingUntil,
+    assumedReturn: optionalPercent(o.assumedReturn, `${path}.assumedReturn`),
+    status: oneOf<GoalStatus>(o.status, `${path}.status`, GOAL_STATUSES),
+    note: plainNote(o.note, `${path}.note`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+    updatedAt: instant(o.updatedAt, `${path}.updatedAt`),
+  };
+}
+
+function milestoneRecord(value: unknown, path: string): Milestone {
+  const o = object(value, path, ["id", "goalId", "name", "currency", "amount", "frequency", "date", "until", "priceBasis", "priceDate", "inflation", "verification", "note", "createdAt", "updatedAt"]);
+  const frequency = oneOf<MilestoneFrequency>(o.frequency, `${path}.frequency`, MILESTONE_FREQUENCIES);
+  const first = date(o.date, `${path}.date`);
+  const until = optionalDate(o.until, `${path}.until`);
+  if (frequency === "once" && until !== null) fail(`${path}.until`, "a one-off has no end date");
+  if (frequency !== "once" && until === null) fail(`${path}.until`, "a repeating cost needs its last date");
+  if (until !== null && until < first) fail(`${path}.until`, "is before the first payment");
+  return {
+    id: id("milestone", o.id, `${path}.id`),
+    goalId: optionalId("goal", o.goalId, `${path}.goalId`),
+    name: plainNote(o.name, `${path}.name`, false),
+    currency: currency(o.currency, `${path}.currency`),
+    amount: positiveMinor(o.amount, `${path}.amount`),
+    frequency,
+    date: first,
+    until,
+    priceBasis: oneOf<PriceBasis>(o.priceBasis, `${path}.priceBasis`, PRICE_BASES),
+    priceDate: date(o.priceDate, `${path}.priceDate`),
+    inflation: inflationChoice(o.inflation, `${path}.inflation`),
+    verification: oneOf<Verification>(o.verification, `${path}.verification`, VERIFICATIONS),
+    note: plainNote(o.note, `${path}.note`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+    updatedAt: instant(o.updatedAt, `${path}.updatedAt`),
+  };
+}
+
+function allocationRecord(value: unknown, path: string): Allocation {
+  const o = object(value, path, ["id", "earmarkId", "goalId", "amount", "createdAt"]);
+  return {
+    id: id("allocation", o.id, `${path}.id`),
+    earmarkId: id("earmark", o.earmarkId, `${path}.earmarkId`),
+    goalId: id("goal", o.goalId, `${path}.goalId`),
+    amount: positiveMinor(o.amount, `${path}.amount`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+  };
+}
+
+function plannedItemRecord(value: unknown, path: string): PlannedItem {
+  const o = object(value, path, ["id", "name", "direction", "amount", "currency", "frequency", "start", "end", "priceBasis", "priceDate", "inflation", "flexibility", "personId", "replacesSeriesId", "note", "createdAt", "updatedAt"]);
+  const frequency = oneOf<PlanFrequency>(o.frequency, `${path}.frequency`, PLAN_FREQUENCIES);
+  const start = date(o.start, `${path}.start`);
+  const end = optionalDate(o.end, `${path}.end`);
+  if (frequency === "once" && end !== null) fail(`${path}.end`, "a one-off has no end date");
+  if (end !== null && end < start) fail(`${path}.end`, "is before the start");
+  const replacesSeriesId = optionalId("recurring", o.replacesSeriesId, `${path}.replacesSeriesId`);
+  const amount = integer(o.amount, `${path}.amount`, 0, Number.MAX_SAFE_INTEGER);
+  if (amount === 0 && replacesSeriesId === null) fail(`${path}.amount`, "is zero only when it ends a regular payment");
+  return {
+    id: id("commitment", o.id, `${path}.id`),
+    name: plainNote(o.name, `${path}.name`, false),
+    direction: oneOf<PlanDirection>(o.direction, `${path}.direction`, PLAN_DIRECTIONS),
+    amount,
+    currency: currency(o.currency, `${path}.currency`),
+    frequency,
+    start,
+    end,
+    priceBasis: oneOf<PriceBasis>(o.priceBasis, `${path}.priceBasis`, PRICE_BASES),
+    priceDate: date(o.priceDate, `${path}.priceDate`),
+    inflation: inflationChoice(o.inflation, `${path}.inflation`),
+    flexibility: oneOf<Flexibility>(o.flexibility, `${path}.flexibility`, FLEXIBILITIES),
+    personId: optionalId("person", o.personId, `${path}.personId`),
+    replacesSeriesId,
+    note: plainNote(o.note, `${path}.note`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+    updatedAt: instant(o.updatedAt, `${path}.updatedAt`),
+  };
+}
+
+function checkPlanningRelations(doc: Omit<WorkspaceDocument, "audit">): void {
+  const beneficiaries = new Set<string>(doc.beneficiaries.map((b) => b.id));
+  const children = new Set<string>(doc.children.map((c) => c.id));
+  const goals = new Map(doc.goals.map((g) => [g.id as string, g]));
+  const persons = new Set<string>(doc.persons.map((p) => p.id));
+  const series = new Set<string>(doc.recurring.map((r) => r.id));
+  const linkedBeneficiaries = new Set<string>();
+  doc.children.forEach((c, i) => {
+    if (c.beneficiaryId === null) return;
+    if (!beneficiaries.has(c.beneficiaryId)) fail(`workspace.children[${i}].beneficiaryId`, "refers to a beneficiary who does not exist");
+    if (linkedBeneficiaries.has(c.beneficiaryId)) fail(`workspace.children[${i}].beneficiaryId`, "is already linked to another child");
+    linkedBeneficiaries.add(c.beneficiaryId);
+  });
+  doc.goals.forEach((g, i) => {
+    if (g.childId !== null && !children.has(g.childId)) fail(`workspace.goals[${i}].childId`, "refers to a child who does not exist");
+  });
+  doc.milestones.forEach((m, i) => {
+    if (m.goalId !== null && !goals.has(m.goalId)) fail(`workspace.milestones[${i}].goalId`, "refers to a goal that does not exist");
+  });
+  const earmarks = new Map(doc.earmarks.map((e) => [e.id as string, e]));
+  const allocated = new Map<string, number>();
+  const pairs = new Set<string>();
+  doc.allocations.forEach((a, i) => {
+    const path = `workspace.allocations[${i}]`;
+    const e = earmarks.get(a.earmarkId);
+    if (!e) fail(`${path}.earmarkId`, "refers to money set aside that does not exist");
+    if (!goals.has(a.goalId)) fail(`${path}.goalId`, "refers to a goal that does not exist");
+    const pair = `${a.earmarkId}|${a.goalId}`;
+    if (pairs.has(pair)) fail(path, "the same money set aside is allocated to the same goal twice");
+    pairs.add(pair);
+    const total = (allocated.get(a.earmarkId) ?? 0) + a.amount;
+    if (total > e.amount) fail(`${path}.amount`, "allocations add up to more than the amount set aside");
+    allocated.set(a.earmarkId, total);
+  });
+  doc.plannedItems.forEach((p, i) => {
+    if (p.personId !== null && !persons.has(p.personId)) fail(`workspace.plannedItems[${i}].personId`, "refers to a person who does not exist");
+    if (p.replacesSeriesId !== null && !series.has(p.replacesSeriesId)) fail(`workspace.plannedItems[${i}].replacesSeriesId`, "refers to a regular payment that does not exist");
+  });
+}
+
 export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
   const o = object(value, "workspace", [
     "schema",
@@ -1432,6 +1663,12 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     "liabilities",
     "valuations",
     "earmarks",
+    "planning",
+    "children",
+    "goals",
+    "milestones",
+    "allocations",
+    "plannedItems",
     "audit",
   ]);
   if (o.schema !== WORKSPACE_SCHEMA) fail("workspace.schema", "not a Household Finance workspace");
@@ -1478,6 +1715,17 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
   unique(liabilities, "workspace.liabilities");
   unique(valuations, "workspace.valuations");
   unique(earmarks, "workspace.earmarks");
+  const planning = planningSettings(o.planning, "workspace.planning");
+  const children = array(o.children, "workspace.children", MAX_CHILDREN).map((c, i) => childRecord(c, `workspace.children[${i}]`));
+  const goals = array(o.goals, "workspace.goals", MAX_GOALS).map((g, i) => goalRecord(g, `workspace.goals[${i}]`));
+  const milestones = array(o.milestones, "workspace.milestones", MAX_MILESTONES).map((m, i) => milestoneRecord(m, `workspace.milestones[${i}]`));
+  const allocations = array(o.allocations, "workspace.allocations", MAX_ALLOCATIONS).map((a, i) => allocationRecord(a, `workspace.allocations[${i}]`));
+  const plannedItems = array(o.plannedItems, "workspace.plannedItems", MAX_PLANNED_ITEMS).map((p, i) => plannedItemRecord(p, `workspace.plannedItems[${i}]`));
+  unique(children, "workspace.children");
+  unique(goals, "workspace.goals");
+  unique(milestones, "workspace.milestones");
+  unique(allocations, "workspace.allocations");
+  unique(plannedItems, "workspace.plannedItems");
   const result = {
     schema: WORKSPACE_SCHEMA,
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -1508,9 +1756,16 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     liabilities,
     valuations,
     earmarks,
+    planning,
+    children,
+    goals,
+    milestones,
+    allocations,
+    plannedItems,
     audit,
   } satisfies WorkspaceDocument;
   checkRelations(result);
   checkHoldingRelations(result);
+  checkPlanningRelations(result);
   return result;
 }

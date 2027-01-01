@@ -66,5 +66,6 @@ export function removePerson(doc: WorkspaceDocument, id: Id<"person">, now: Date
       `${person.nickname} is an owner of ${owned.length === 1 ? "1 account" : `${owned.length} accounts`} (${names}${owned.length > 3 ? ", …" : ""}). Change the owners of those accounts first.`,
     );
   }
-  return appendAudit({ ...doc, persons: doc.persons.filter((p) => p.id !== id) }, "person.removed", "Person removed.", now);
+  const plannedItems = doc.plannedItems.map((p) => (p.personId === id ? { ...p, personId: null } : p));
+  return appendAudit({ ...doc, persons: doc.persons.filter((p) => p.id !== id), plannedItems }, "person.removed", "Person removed.", now);
 }

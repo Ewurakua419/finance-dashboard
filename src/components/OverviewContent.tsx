@@ -18,6 +18,7 @@ import { ATTENTION_TEXT, budgetsVsActual, givingReport, needsAttention as rowsNe
 import type { WorkspaceDocument } from "@/lib/workspace/schema";
 import { dataRange, monthlyReport } from "@/lib/cashflow";
 import { positionAt, positionContext } from "@/lib/holdings";
+import { forwardCashFlow, planningPatterns, planOverview } from "@/lib/planning";
 import { fmt, useFlow } from "@/components/cashflow/common";
 import { MonthlyCards } from "@/components/cashflow/UseOfIncomeTab";
 import { useSession, useSessionController } from "@/components/session/SessionProvider";
@@ -391,6 +392,36 @@ function PositionCard({ doc }: { doc: WorkspaceDocument }) {
   );
 }
 
+/** Goals still needed and the forward cash flow's low point (§11), when the owner has planned anything. */
+function PlansCard({ doc }: { doc: WorkspaceDocument }) {
+  const flow = useFlow(doc);
+  const figures = useMemo(() => {
+    const today = localToday();
+    const overview = planOverview(doc, today);
+    const p = positionAt(doc, today, positionContext(doc, today));
+    const start = p.cash.shortfall !== null ? -p.cash.shortfall : (p.cash.uncommitted ?? 0);
+    const forecast = forwardCashFlow(doc, { today, startingCash: start, series: flow.series, parts: flow.parts, patterns: planningPatterns(doc, flow, today), overview });
+    return { overview, forecast };
+  }, [doc, flow]);
+  if (doc.goals.length + doc.plannedItems.length + doc.milestones.length === 0) return null;
+  const { overview, forecast } = figures;
+  const c = overview.currency;
+  return (
+    <section className="card" aria-labelledby="plans-overview-heading" data-testid="overview-plans">
+      <h2 id="plans-overview-heading">Goals and the months ahead</h2>
+      <div className="totals-grid">
+        {overview.education.goals > 0 && <Tile testId="overview-education-needed" label="Education funds still needed" value={formatMinor(overview.education.stillNeeded, c)} note={`${formatMinor(overview.education.saved, c)} set aside`} />}
+        <Tile testId="overview-goals-needed" label="All goals: still needed" value={formatMinor(overview.total.stillNeeded, c)} note={plural(overview.total.goals, "active goal")} />
+        <Tile testId="overview-forecast-lowest" label="Lowest point ahead" value={forecast.lowest ? formatMinor(forecast.lowest.closing, c) : "—"} note={forecast.lowest ? formatMonthLabel(`${forecast.lowest.month}-01` as LocalDate) : undefined} />
+        <Tile testId="overview-forecast-shortfall" label="First month below zero" value={forecast.firstShortfall ? formatMonthLabel(`${forecast.firstShortfall}-01` as LocalDate) : "None"} />
+      </div>
+      <p>
+        <Link href="/plans/">Children and goals</Link> · <Link href="/plans/#forecast">Forward cash flow</Link> · <Link href="/plans/#assumptions">Assumptions</Link>
+      </p>
+    </section>
+  );
+}
+
 export function OverviewContent() {
   const session = useSession();
 
@@ -415,6 +446,7 @@ export function OverviewContent() {
       {session.kind === "open" && <MoneyCard doc={session.document} />}
       {session.kind === "open" && <CashflowCard doc={session.document} />}
       {session.kind === "open" && <PositionCard doc={session.document} />}
+      {session.kind === "open" && <PlansCard doc={session.document} />}
     </>
   );
 }

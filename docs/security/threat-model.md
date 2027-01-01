@@ -208,6 +208,20 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | A tampered v7 file injects bad references, shared payment series or overlapping rates | Strict v7 validation of every reference, rate period, limit and note (D62) | ✅ tested (`version7.test.ts`: 40 tests) |
 | Holdings or the workbook contacting the network | No new dependencies (the XLSX reader is in the app); offline check and browser tests record requests and require none off the computer | ✅ tested (`holdings.spec.ts`) |
 
+### Phase 8 additions: goals, plans and the forward cash flow
+| Threat here | Control | Status |
+|---|---|---|
+| A projection, inflation rate or return read as a prediction or advice | Nothing is filled in for the owner: a blank inflation rate is "not set" (not 0%), returns are labelled as the owner's assumption, and the forecast says it's an estimate built from their entries. Warnings name what's left out (D65–D68) | ✅ tested (`inflation.test.ts`, `goals.test.ts`, `forecast.test.ts`, `plans.spec.ts`) |
+| A shared pot counted towards two children, hiding a funding gap | Only explicit allocations count, and an earmark's allocations can't exceed it: in the app, in `updateEarmark`, and in v8 validation (D64) | ✅ tested (`records.test.ts`, `goals.test.ts`, `version8.test.ts`) |
+| Everyday spending counted twice in the forecast | Confirmed regular payments are taken out of the normal month before it is worked out; regular saving alongside goal saving gives a warning; transfers and card repayments are skipped; payments covered by money set aside aren't outflows (D67) | ✅ tested (`forecast.test.ts`) |
+| Money missing from the forecast without a word | No exchange rate, no rhythm, unconfirmed payments, a stopped loan schedule and too little history are each a warning, never a silent zero | ✅ tested (`forecast.test.ts`) |
+| Deleting a child or goal silently deletes other records or money set aside | Goals become household goals, milestones are kept unlinked, allocations end but earmarks stay; the confirmation says so, the audit entry records it, and Undo reverses it (D63) | ✅ tested (`records.test.ts`, `plans.spec.ts`) |
+| A delete in an earlier phase leaves a dangling link that makes every later save fail | `removeBeneficiary`, `removePerson` and `removeEarmark` clean up planning links; `forgetSeries` refuses while a debt or planned item uses the payment (D69) | ✅ tested (`records.test.ts`) |
+| A tampered v8 file injects bad references, over-allocated pots or odd assumptions | Strict v8 validation of every reference, allocation total, inflation choice, date order, limit and note (D70) | ✅ tested (`version8.test.ts`: 44 tests) |
+| Children's personal data collected beyond need | A nickname is enough; the birth year is optional; no date of birth, school or health fields exist; names and notes with six or more digits in a row are refused. The file is encrypted like everything else | ✅ tested (`records.test.ts`, `version8.test.ts`) |
+| Formula injection through the forecast CSV | Item names go through the formula-safe writer; amounts are written as plain numbers; privacy confirmation and audit entry before download | ✅ tested (`forecast.test.ts`, `plans.spec.ts`) |
+| Planning screens contacting the network | No new dependencies; browser tests record every request and require none off the computer | ✅ tested (`plans.spec.ts`) |
+
 ## 4. Residual risks explained to the owner
 
 - An offline app cannot protect an unlocked session, a compromised Windows account or malware on the device.

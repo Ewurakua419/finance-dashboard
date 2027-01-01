@@ -7,6 +7,7 @@ import { formatMonthLabel, localToday, type LocalDate } from "@/lib/dates";
 import { readPositiveAmount } from "@/lib/ledger/values";
 import { addEarmark, earmarksAt, removeEarmark } from "@/lib/holdings/earmarks";
 import { accountLabel } from "@/lib/ledger";
+import { money, toDecimalString } from "@/lib/money";
 import type { Account } from "@/lib/workspace/schema";
 import { useSessionController } from "@/components/session/SessionProvider";
 import { formatDate } from "@/components/common/format";
@@ -26,7 +27,7 @@ export function CoverTab({ session }: { session: OpenSnapshot }) {
   const [windowMonths, setWindow] = useState<WindowMonths | 0>(0);
   const [incomeDrop, setIncomeDrop] = useState("");
   const [essentialRise, setEssentialRise] = useState("");
-  const [own, setOwn] = useState(doc.cashflow.essentialMonthly ? (doc.cashflow.essentialMonthly.amount / 100).toFixed(2) : "");
+  const [own, setOwn] = useState(doc.cashflow.essentialMonthly ? toDecimalString(money(doc.cashflow.essentialMonthly.amount, doc.cashflow.essentialMonthly.currency)) : "");
   const [reserveAccount, setReserveAccount] = useState("");
   const [reserveAmount, setReserveAmount] = useState("");
   const [reserveNote, setReserveNote] = useState("");

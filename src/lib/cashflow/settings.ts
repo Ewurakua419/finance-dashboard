@@ -4,7 +4,7 @@
  * amount" and accounts not available now). Money set aside is an earmark
  * (../holdings/earmarks.ts).
  */
-import { newId, type Id } from "../ids";
+import type { Id } from "../ids";
 import { ChangeError } from "../ledger/errors";
 import type { CurrencyCode } from "../money";
 import { appendAudit } from "../workspace/document";

@@ -23,7 +23,7 @@ const dateOr = (s: string): LocalDate => (isLocalDate(s) ? (s as LocalDate) : to
 
 /** "Update value / balance": a new dated observation, pre-filled with the latest amount. Or a correction of one. */
 export function ValueForm({ holding, correcting, run, onDone, owed }: { holding: Asset | Liability; correcting: Valuation | null; run: Run; onDone: () => void; owed: boolean }) {
-  const [amount, setAmount] = useState(toInput(correcting?.amount ?? null));
+  const [amount, setAmount] = useState(toInput(correcting?.amount ?? null, holding.currency));
   const [date, setDate] = useState<string>(correcting?.date ?? today());
   const [source, setSource] = useState<ValuationSource>(correcting?.source ?? (owed ? "lender" : "owner"));
   const [note, setNote] = useState(correcting?.note ?? "");
@@ -137,7 +137,7 @@ interface LineDraft {
 export function LinesEditor({ asset, run }: { asset: Asset; run: Run }) {
   const latest = [...asset.lines].sort((a, b) => (a.date < b.date ? 1 : -1))[0]?.date ?? null;
   const [date, setDate] = useState<string>(latest ?? today());
-  const [rows, setRows] = useState<LineDraft[]>(asset.lines.filter((l) => l.date === latest).map((l) => ({ key: l.id, name: l.name, assetClass: l.assetClass, units: l.units ?? "", value: toInput(l.value) })));
+  const [rows, setRows] = useState<LineDraft[]>(asset.lines.filter((l) => l.date === latest).map((l) => ({ key: l.id, name: l.name, assetClass: l.assetClass, units: l.units ?? "", value: toInput(l.value, asset.currency) })));
   const [error, setError] = useState<string | null>(null);
   const set = (key: string, patch: Partial<LineDraft>) => setRows(rows.map((r) => (r.key === key ? { ...r, ...patch } : r)));
   function save(event: FormEvent) {

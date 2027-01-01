@@ -10,6 +10,7 @@
  * flagged with a pointer to free, independent help.
  */
 import { addDays, toParts, fromParts, daysInMonth, type LocalDate } from "../dates";
+import { formatMoney, money } from "../money";
 import type { Liability, Valuation } from "../workspace/schema";
 import { nextRateChange, rateOn, schedule, type PaymentSeen, type Refinance, type Schedule } from "./amortise";
 
@@ -155,7 +156,7 @@ export function compareOptions(debt: Liability, observations: readonly Valuation
       cashBuffer: input.cashAvailable === null ? null : input.cashAvailable - (extra.spentNow ?? 0) - extra.upfront - fees - erc,
       interestSaved: null,
       monthsSaved: null,
-      notes: [s.stoppedReason ? `Calculated only to ${s.rows.at(-1)?.date}: ${s.stoppedReason}` : null, s.balanceDueAtEnd ? `£${(s.balanceDueAtEnd / 100).toFixed(2)} still owed at the end of the term.` : null, ...(extra.notes ?? [])].filter((x): x is string => Boolean(x)),
+      notes: [s.stoppedReason ? `Calculated only to ${s.rows.at(-1)?.date}: ${s.stoppedReason}` : null, s.balanceDueAtEnd ? `${formatMoney(money(s.balanceDueAtEnd, debt.currency))} still owed at the end of the term.` : null, ...(extra.notes ?? [])].filter((x): x is string => Boolean(x)),
     };
   };
   const horizonMonths = input.horizonMonths;
@@ -183,7 +184,7 @@ export function compareOptions(debt: Liability, observations: readonly Valuation
         upfront: 0,
         fees: input.refinance.feeAdded ? 0 : input.refinance.fee,
         erc: ercOnSwitch,
-        notes: [input.refinance.feeAdded ? `The £${(input.refinance.fee / 100).toFixed(2)} fee is added to the loan, so it collects interest.` : null, ercOnSwitch ? "Switching before the early repayment charge ends costs the charge on the whole balance." : null],
+        notes: [input.refinance.feeAdded ? `The ${formatMoney(money(input.refinance.fee, debt.currency))} fee is added to the loan, so it collects interest.` : null, ercOnSwitch ? "Switching before the early repayment charge ends costs the charge on the whole balance." : null],
       }),
     );
   }

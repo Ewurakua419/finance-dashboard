@@ -184,6 +184,7 @@ export function removeBeneficiary(doc: WorkspaceDocument, id: Id<"beneficiary">,
       return row;
     }),
     rules: doc.rules.map((r) => (r.beneficiaryId === id ? { ...r, beneficiaryId: null } : r)),
+    children: doc.children.map((c) => (c.beneficiaryId === id ? { ...c, beneficiaryId: null } : c)),
   };
   return appendAudit(next, "beneficiary.removed", "Person or organisation removed; their payments keep their categories.", now);
 }

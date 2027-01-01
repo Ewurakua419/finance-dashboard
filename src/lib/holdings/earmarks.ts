@@ -8,7 +8,7 @@
 import type { LocalDate } from "../dates";
 import { newId, type Id } from "../ids";
 import { ChangeError } from "../ledger/errors";
-import type { CurrencyCode } from "../money";
+import { formatMoney, money, type CurrencyCode } from "../money";
 import { appendAudit } from "../workspace/document";
 import { MAX_EARMARKS, type Earmark, type EarmarkKind, type EarmarkStatus, type WorkspaceDocument } from "../workspace/schema";
 
@@ -62,6 +62,8 @@ export function updateEarmark(doc: WorkspaceDocument, id: Id<"earmark">, input: 
   if (!existing) throw new ChangeError("That amount set aside no longer exists.");
   const clean = check(doc, input);
   if (existing.statusDate !== null && existing.statusDate < clean.from) throw new ChangeError("It was released before that date.");
+  const allocated = doc.allocations.filter((a) => a.earmarkId === id).reduce((n, a) => n + a.amount, 0);
+  if (clean.amount < allocated) throw new ChangeError(`${formatMoney(money(allocated, existing.currency))} of it is allocated to goals. Lower those allocations first.`);
   return appendAudit({ ...doc, earmarks: doc.earmarks.map((e) => (e.id === id ? { ...e, ...clean } : e)) }, "earmark.saved", "Money set aside changed.", now);
 }
 
@@ -78,7 +80,9 @@ export function setEarmarkStatus(doc: WorkspaceDocument, id: Id<"earmark">, stat
 
 export function removeEarmark(doc: WorkspaceDocument, id: Id<"earmark">, now: Date = new Date()): WorkspaceDocument {
   if (!doc.earmarks.some((e) => e.id === id)) throw new ChangeError("That amount set aside no longer exists.");
-  return appendAudit({ ...doc, earmarks: doc.earmarks.filter((e) => e.id !== id) }, "earmark.removed", "Money set aside removed.", now);
+  const ended = doc.allocations.filter((a) => a.earmarkId === id).length;
+  const next = { ...doc, earmarks: doc.earmarks.filter((e) => e.id !== id), allocations: doc.allocations.filter((a) => a.earmarkId !== id) };
+  return appendAudit(next, "earmark.removed", `Money set aside removed${ended ? `; ${ended} goal allocation${ended === 1 ? "" : "s"} ended` : ""}.`, now);
 }
 
 /** Earmarks in force at the end of a date: set aside on or before it and not yet released or used. */

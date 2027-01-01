@@ -77,7 +77,7 @@ const propertyOf = (raw: Raw) => must(raw.assets.find((a) => a.type === "propert
 describe("version 7 workspace", () => {
   it("has assets, debts with terms, values with a correction, and money set aside, and is accepted exactly as saved", () => {
     expect(v7.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(CURRENT_SCHEMA_VERSION).toBe(7);
+    expect(CURRENT_SCHEMA_VERSION).toBeGreaterThanOrEqual(7);
     expect(validateWorkspaceDocument(clone(v7))).toEqual(clone(v7));
     expect(v7.assets).toHaveLength(3);
     expect(v7.liabilities).toHaveLength(2);
@@ -168,6 +168,6 @@ describe("migrating version 6 to version 7", () => {
     delete back.earmarks;
     const migrated = migrateToCurrent(back);
     expect(migrated).toMatchObject({ fromVersion: 6, migrated: true });
-    expect(validateWorkspaceDocument(migrated.document)).toMatchObject({ schemaVersion: 7, assets: [], earmarks: [] });
+    expect(validateWorkspaceDocument(migrated.document)).toMatchObject({ schemaVersion: CURRENT_SCHEMA_VERSION, assets: [], earmarks: [] });
   });
 });

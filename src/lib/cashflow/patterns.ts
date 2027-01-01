@@ -161,6 +161,8 @@ const median = (values: readonly number[]): number => {
   return sorted.length % 2 ? (sorted[mid] as number) : Math.round(((sorted[mid - 1] as number) + (sorted[mid] as number)) / 2);
 };
 const mean = (values: readonly number[]): number => Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+/** The normal figure for a list of monthly amounts, by the owner's method. */
+export const normalOf = (method: Method, values: readonly number[]): number => (method === "median" ? median(values) : mean(values));
 
 export interface NormalMonthly {
   readonly method: Method;

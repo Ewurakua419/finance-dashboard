@@ -16,6 +16,7 @@ import {
 } from "@/lib/cashflow";
 import { addDays, localToday } from "@/lib/dates";
 import { readPositiveAmount } from "@/lib/ledger/values";
+import { money, toDecimalString, type CurrencyCode } from "@/lib/money";
 import { FREQUENCIES, type Frequency, type RecurringState } from "@/lib/workspace/schema";
 import { Dialog } from "@/components/session/Dialog";
 import { useSessionController } from "@/components/session/SessionProvider";
@@ -24,14 +25,14 @@ import type { OpenSnapshot } from "@/components/categories/common";
 import { fmt, useFlow } from "./common";
 
 const FLAG_TEXT = { new: "New", changed: "Amount changed", missing: "Expected date passed", "possibly-ended": "Possibly ended" } as const;
-const decimal = (minor: number | null) => (minor === null ? "" : (minor / 100).toFixed(2));
+const decimal = (minor: number | null, currency: CurrencyCode) => (minor === null ? "" : toDecimalString(money(minor, currency)));
 
 function SeriesDialog({ s, onClose, onSave }: { s: SeriesView; onClose: () => void; onSave: (draft: SeriesDraft) => string | null }) {
   const [name, setName] = useState(s.seriesId ? s.name : s.name.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()));
   const [frequency, setFrequency] = useState<Frequency | "">(s.frequencySource === "yours" && s.frequency ? s.frequency : "");
   const [essential, setEssential] = useState(s.essential);
-  const [min, setMin] = useState(decimal(s.amountMin));
-  const [max, setMax] = useState(decimal(s.amountMax));
+  const [min, setMin] = useState(decimal(s.amountMin, s.currency));
+  const [max, setMax] = useState(decimal(s.amountMax, s.currency));
   const [error, setError] = useState<string | null>(null);
 
   function save(event: FormEvent) {

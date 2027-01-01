@@ -764,3 +764,86 @@ label.button:focus-within,
 .amount-out {
   color: #8c1d18;
 }
+
+/* A list of warnings: bullets stay inside the box, one under the other. */
+ul.callout {
+  display: block;
+  margin: 0;
+  padding-left: 2rem;
+}
+
+ul.callout li + li {
+  margin-top: 0.4rem;
+}
+
+/* ── Phase 8: goals and plans ──────────────────────────────────── */
+.plans section > * + *,
+.plans article > * + *,
+.plans [data-testid="goal-allocations"] > * + * {
+  margin-top: 0.9rem;
+}
+
+.plans h3,
+.plans h4,
+.plans h5 {
+  margin-bottom: 0;
+}
+
+.plans .card > :first-child {
+  margin-top: 0;
+}
+
+.plans form.card,
+.plans fieldset > .card {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.plans form.card > *,
+.plans fieldset > .card > *,
+.plans fieldset.field > * {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.plans fieldset.field {
+  gap: 0.9rem;
+  margin-inline: 0;
+  padding: 0.75rem 1rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.plans fieldset.field > legend {
+  padding: 0 0.35rem;
+  font-weight: 600;
+}
+
+.plans fieldset.field > .button,
+.plans fieldset > .card > .button {
+  align-self: flex-start;
+}
+
+.plans .field > label {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.3rem;
+}
+
+.plans .field > label > input:not([type="date"], [inputmode]) {
+  width: 100%;
+}
+
+.plans .field > label > select {
+  max-width: 100%;
+}
+
+.plans .comments-list .badge {
+  margin-left: 0;
+}
+
+.plans details > :not(summary) {
+  margin-top: 0.6rem;
+}

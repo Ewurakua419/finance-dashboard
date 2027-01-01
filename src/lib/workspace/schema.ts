@@ -26,6 +26,10 @@
  *    mortgage terms and events, optional investment lines and asset-class
  *    split, and earmarks (money set aside), which replace the version 6
  *    cover reserves.
+ *  - Data version 8 (Phase 8, planning): children, goals and milestones as
+ *    three separate records, explicit allocations of money set aside to
+ *    goals, planned future costs and income for the forward cash flow, and
+ *    the household planning assumptions (inflation and forecast settings).
  * Each version is reached from the previous one by a numbered migration
  * (./migrate.ts), never by silently changing an existing version.
  */
@@ -34,7 +38,7 @@ import type { Id } from "../ids";
 import type { CurrencyCode } from "../money";
 
 export const WORKSPACE_SCHEMA = "household-finance/workspace";
-export const CURRENT_SCHEMA_VERSION = 7;
+export const CURRENT_SCHEMA_VERSION = 8;
 
 export const AUTO_LOCK_DEFAULT_MINUTES = 10;
 export const AUTO_LOCK_MIN_MINUTES = 1;
@@ -629,6 +633,8 @@ export type AuditAction =
   | "earmark.saved"
   | "earmark.removed"
   | "workbook.imported"
+  | "plan.saved"
+  | "plan.removed"
   | "change.undone";
 
 export const AUDIT_ACTIONS: readonly AuditAction[] = [
@@ -684,6 +690,8 @@ export const AUDIT_ACTIONS: readonly AuditAction[] = [
   "earmark.saved",
   "earmark.removed",
   "workbook.imported",
+  "plan.saved",
+  "plan.removed",
   "change.undone",
 ];
 
@@ -1132,6 +1140,179 @@ export interface Earmark {
   readonly createdAt: IsoInstant;
 }
 
+// ── Planning: children, goals, milestones and the forward cash flow (PRD §11, Phase 8) ──
+
+/**
+ * How an amount grows with prices: the household rate, the owner's own rate
+ * for this item, or not at all (a fixed amount, or a quote already in future
+ * money). "own" carries the rate; the others carry null.
+ */
+export type InflationMode = "household" | "own" | "none";
+export const INFLATION_MODES: readonly InflationMode[] = ["household", "own", "none"];
+export interface InflationChoice {
+  readonly mode: InflationMode;
+  readonly rate: string | null;
+}
+
+/** A change to the household inflation rate from a date (e.g. 4% from 2027, then 2.5% from 2029). */
+export interface InflationPeriod {
+  readonly from: LocalDate;
+  readonly rate: string;
+}
+
+export type ForecastBasis = "normal-month" | "entered";
+export const FORECAST_BASES: readonly ForecastBasis[] = ["normal-month", "entered"];
+
+export interface PlanningSettings {
+  /** The household's default annual inflation (%), or null when not set. Never filled in for the owner. */
+  readonly inflationRate: string | null;
+  /** The date that rate is quoted from ("prices as at"), or null. */
+  readonly inflationBaseDate: LocalDate | null;
+  /** Later changes to the household rate, in date order. */
+  readonly inflationPeriods: readonly InflationPeriod[];
+  /** Plans + confirmed regular payments + the chosen normal month, or only what the owner enters (plus confirmed regulars). */
+  readonly forecastBasis: ForecastBasis;
+  /** The owner's choice of months and method for everyday spending; null until chosen (no default). */
+  readonly normalMonths: 3 | 6 | 12 | null;
+  readonly normalMethod: "median" | "mean" | null;
+  /** How far ahead the forward cash flow runs, in months. */
+  readonly horizonMonths: number;
+}
+
+export const DEFAULT_PLANNING_SETTINGS: PlanningSettings = {
+  inflationRate: null,
+  inflationBaseDate: null,
+  inflationPeriods: [],
+  forecastBasis: "normal-month",
+  normalMonths: null,
+  normalMethod: null,
+  horizonMonths: 24,
+};
+
+/** A child or other beneficiary of goals. A nickname is enough. */
+export interface Child {
+  readonly id: Id<"child">;
+  readonly nickname: string;
+  readonly birthYear: number | null;
+  /** The same person in Giving & support, if the owner links them. */
+  readonly beneficiaryId: Id<"beneficiary"> | null;
+  readonly note: string;
+  readonly createdAt: IsoInstant;
+  readonly updatedAt: IsoInstant;
+}
+
+export type GoalKind = "education" | "home" | "emergency" | "travel" | "family" | "retirement" | "other";
+export const GOAL_KINDS: readonly GoalKind[] = ["education", "home", "emergency", "travel", "family", "retirement", "other"];
+export type GoalStatus = "active" | "achieved" | "archived";
+export const GOAL_STATUSES: readonly GoalStatus[] = ["active", "achieved", "archived"];
+export type PriceBasis = "today" | "quoted";
+export const PRICE_BASES: readonly PriceBasis[] = ["today", "quoted"];
+
+/** An outcome (school education, a house deposit). Its milestones are the dated steps and costs. */
+export interface Goal {
+  readonly id: Id<"goal">;
+  readonly name: string;
+  /** The child it's for, or null for a household or personal goal. */
+  readonly childId: Id<"child"> | null;
+  readonly kind: GoalKind;
+  readonly currency: CurrencyCode;
+  /** An overall target, used only when the goal has no milestones. */
+  readonly target: number | null;
+  readonly targetDate: LocalDate | null;
+  /** "today": the target is in prices as at priceDate and grows with inflation; "quoted": already in money of the target date. */
+  readonly priceBasis: PriceBasis;
+  readonly priceDate: LocalDate;
+  readonly inflation: InflationChoice;
+  /** Planned saving towards the goal each month, with its dates. */
+  readonly monthlySaving: number | null;
+  readonly savingFrom: LocalDate | null;
+  readonly savingUntil: LocalDate | null;
+  /** Assumed annual return on the goal's savings, net of fees (an assumption, not a forecast); null = no growth. */
+  readonly assumedReturn: string | null;
+  readonly status: GoalStatus;
+  readonly note: string;
+  readonly createdAt: IsoInstant;
+  readonly updatedAt: IsoInstant;
+}
+
+export type MilestoneFrequency = "once" | "monthly" | "quarterly" | "termly" | "yearly";
+export const MILESTONE_FREQUENCIES: readonly MilestoneFrequency[] = ["once", "monthly", "quarterly", "termly", "yearly"];
+export type Verification = "confirmed" | "estimate";
+export const VERIFICATIONS: readonly Verification[] = ["confirmed", "estimate"];
+
+/** A dated step or cost of a goal (term fees, enrolment, a deposit date). */
+export interface Milestone {
+  readonly id: Id<"milestone">;
+  /** The goal it belongs to, or null while not linked. */
+  readonly goalId: Id<"goal"> | null;
+  readonly name: string;
+  readonly currency: CurrencyCode;
+  /** Each payment, positive minor units. */
+  readonly amount: number;
+  readonly frequency: MilestoneFrequency;
+  /** The first (or only) payment date. */
+  readonly date: LocalDate;
+  /** The last payment on or before this date; null for a one-off. */
+  readonly until: LocalDate | null;
+  readonly priceBasis: PriceBasis;
+  readonly priceDate: LocalDate;
+  readonly inflation: InflationChoice;
+  readonly verification: Verification;
+  readonly note: string;
+  readonly createdAt: IsoInstant;
+  readonly updatedAt: IsoInstant;
+}
+
+/** Part of an amount set aside, allocated to one goal. An earmark's allocations never add up to more than it. */
+export interface Allocation {
+  readonly id: Id<"allocation">;
+  readonly earmarkId: Id<"earmark">;
+  readonly goalId: Id<"goal">;
+  /** In the earmark's currency. */
+  readonly amount: number;
+  readonly createdAt: IsoInstant;
+}
+
+export type PlanDirection = "in" | "out";
+export const PLAN_DIRECTIONS: readonly PlanDirection[] = ["in", "out"];
+export type PlanFrequency = "once" | "monthly" | "quarterly" | "yearly";
+export const PLAN_FREQUENCIES: readonly PlanFrequency[] = ["once", "monthly", "quarterly", "yearly"];
+export type Flexibility = "essential" | "flexible";
+export const FLEXIBILITIES: readonly Flexibility[] = ["essential", "flexible"];
+
+/** A planned future cost or income for the forward cash flow (§11.1). */
+export interface PlannedItem {
+  readonly id: Id<"commitment">;
+  readonly name: string;
+  readonly direction: PlanDirection;
+  /** Each payment, minor units; 0 only when it ends a regular payment. */
+  readonly amount: number;
+  readonly currency: CurrencyCode;
+  readonly frequency: PlanFrequency;
+  readonly start: LocalDate;
+  readonly end: LocalDate | null;
+  readonly priceBasis: PriceBasis;
+  readonly priceDate: LocalDate;
+  readonly inflation: InflationChoice;
+  readonly flexibility: Flexibility;
+  /** Who is responsible, if said. */
+  readonly personId: Id<"person"> | null;
+  /** From its start date this replaces (or, at 0, ends) a confirmed regular payment. */
+  readonly replacesSeriesId: Id<"recurring"> | null;
+  readonly note: string;
+  readonly createdAt: IsoInstant;
+  readonly updatedAt: IsoInstant;
+}
+
+export const MAX_CHILDREN = 100;
+export const MAX_GOALS = 500;
+export const MAX_MILESTONES = 2_000;
+export const MAX_ALLOCATIONS = 2_000;
+export const MAX_PLANNED_ITEMS = 1_000;
+export const MAX_INFLATION_PERIODS = 50;
+export const MIN_HORIZON_MONTHS = 12;
+export const MAX_HORIZON_MONTHS = 600;
+
 export const MAX_ASSETS = 1_000;
 export const MAX_LIABILITIES = 1_000;
 export const MAX_VALUATIONS = 50_000;
@@ -1183,5 +1364,11 @@ export interface WorkspaceDocument {
   readonly liabilities: readonly Liability[];
   readonly valuations: readonly Valuation[];
   readonly earmarks: readonly Earmark[];
+  readonly planning: PlanningSettings;
+  readonly children: readonly Child[];
+  readonly goals: readonly Goal[];
+  readonly milestones: readonly Milestone[];
+  readonly allocations: readonly Allocation[];
+  readonly plannedItems: readonly PlannedItem[];
   readonly audit: readonly AuditEntry[];
 }

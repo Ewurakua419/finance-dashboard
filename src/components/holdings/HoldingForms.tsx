@@ -182,8 +182,8 @@ function termsDraft(l: Liability | null, mortgage: boolean): TermsDraft {
   return {
     on: t !== null || (l === null && mortgage),
     repayment: t?.repayment ?? "repayment",
-    interestOnlyPart: toInput(t?.interestOnlyPart ?? null),
-    instalment: toInput(t?.instalment ?? null),
+    interestOnlyPart: toInput(t?.interestOnlyPart ?? null, l?.currency ?? "GBP"),
+    instalment: toInput(t?.instalment ?? null, l?.currency ?? "GBP"),
     paymentDay: t?.paymentDay ? String(t.paymentDay) : "",
     firstPaymentDate: t?.firstPaymentDate ?? "",
     maturityDate: t?.maturityDate ?? "",

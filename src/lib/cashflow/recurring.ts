@@ -124,6 +124,8 @@ export interface SeriesView {
   readonly essential: boolean;
   /** The latest date the account's statements cover. */
   readonly coveredTo: LocalDate | null;
+  /** The latest date the account's statements reach, ignoring rows typed by hand: what the account's balance includes. */
+  readonly statementsTo: LocalDate | null;
   readonly flags: readonly SeriesFlag[];
   readonly notes: readonly string[];
 }
@@ -224,8 +226,8 @@ export interface RecurringOptions {
   readonly categoryName: (id: string) => string | null;
 }
 
-/** The latest date each account's statements cover (or its latest row when statements don't say). */
-function coveredTo(parts: readonly FlowPart[], reconciliations: readonly StatementReconciliation[]): Map<string, LocalDate> {
+/** The latest date each account's statements cover (or its latest row when statements don't say). `statementRowsOnly` ignores rows typed by hand. */
+function coveredTo(parts: readonly FlowPart[], reconciliations: readonly StatementReconciliation[], statementRowsOnly = false): Map<string, LocalDate> {
   const map = new Map<string, LocalDate>();
   for (const r of reconciliations) {
     const id = r.statement.accountId;
@@ -234,6 +236,7 @@ function coveredTo(parts: readonly FlowPart[], reconciliations: readonly Stateme
     if (!prev || r.period.to > prev) map.set(id, r.period.to);
   }
   for (const p of parts) {
+    if (statementRowsOnly && p.transaction.statementId === null) continue;
     const prev = map.get(p.account.id);
     if (!prev || p.date > prev) map.set(p.account.id, p.date);
   }
@@ -242,9 +245,10 @@ function coveredTo(parts: readonly FlowPart[], reconciliations: readonly Stateme
 
 function view(
   rows: readonly Row[],
-  base: Omit<SeriesView, "occurrences" | "latest" | "previousAmount" | "typical" | "low" | "high" | "variable" | "expectedNext" | "annualised" | "category" | "coveredTo" | "flags" | "notes" | "frequency" | "frequencySource">,
+  base: Omit<SeriesView, "occurrences" | "latest" | "previousAmount" | "typical" | "low" | "high" | "variable" | "expectedNext" | "annualised" | "category" | "coveredTo" | "statementsTo" | "flags" | "notes" | "frequency" | "frequencySource">,
   ownFrequency: Frequency | null,
   covered: Map<string, LocalDate>,
+  statements: Map<string, LocalDate>,
   options: RecurringOptions,
 ): SeriesView {
   const occurrences: Occurrence[] = rows.map((r) => ({ id: r.part.transaction.id, date: r.part.date, amount: r.magnitude, description: r.part.transaction.description }));
@@ -260,6 +264,7 @@ function view(
   const earlierTypical = earlier.length ? median(earlier) : null;
   const variable = earlier.length >= 2 && Math.max(...earlier) - Math.min(...earlier) > (earlierTypical ?? 0) * threshold;
   const accountTo = latest ? (base.accountId ? covered.get(base.accountId) : covered.get(rows.at(-1)?.part.account.id ?? "")) ?? null : null;
+  const statementsTo = latest ? (base.accountId ? statements.get(base.accountId) : statements.get(rows.at(-1)?.part.account.id ?? "")) ?? null : null;
   const flags: SeriesFlag[] = [];
   const notes: string[] = [];
   const counted = base.status === "detected" || base.status === "confirmed";
@@ -312,6 +317,7 @@ function view(
     annualised: frequency ? typical * PER_YEAR[frequency] : null,
     category: top ? options.categoryName(top[0]) : null,
     coveredTo: accountTo,
+    statementsTo,
     flags,
     notes,
   };
@@ -321,6 +327,7 @@ function view(
 export function regularPayments(doc: WorkspaceDocument, parts: readonly FlowPart[], options: RecurringOptions): SeriesView[] {
   const rows = candidateRows(parts);
   const covered = coveredTo(parts, options.reconciliations);
+  const statements = coveredTo(parts, options.reconciliations, true);
   const claimed = new Set<string>();
   const out: SeriesView[] = [];
   for (const s of doc.recurring) {
@@ -332,6 +339,7 @@ export function regularPayments(doc: WorkspaceDocument, parts: readonly FlowPart
         { key: s.id, seriesId: s.id, status: s.state, name: s.name, payeeKey: s.payeeKey, mergedKeys: s.mergedKeys, direction: s.direction, currency: s.currency, accountId: s.accountId, amountMin: s.amountMin, amountMax: s.amountMax, essential: s.essential },
         s.frequency,
         covered,
+        statements,
         options,
       ),
     );
@@ -381,6 +389,7 @@ export function regularPayments(doc: WorkspaceDocument, parts: readonly FlowPart
           },
           null,
           covered,
+          statements,
           options,
         ),
       );
@@ -513,6 +522,10 @@ export function mergeIntoSeries(doc: WorkspaceDocument, id: Id<"recurring">, key
 /** Forget the owner's decision: the series goes back to being detected (or not). */
 export function forgetSeries(doc: WorkspaceDocument, id: Id<"recurring">, now: Date = new Date()): WorkspaceDocument {
   if (!doc.recurring.some((s) => s.id === id)) throw new ChangeError("That regular payment no longer exists.");
+  const debt = doc.liabilities.find((l) => l.terms?.paymentSeriesId === id);
+  if (debt) throw new ChangeError(`It is the payment for "${debt.nickname}". Unlink it in Assets & debts → Mortgages first.`);
+  const plan = doc.plannedItems.find((p) => p.replacesSeriesId === id);
+  if (plan) throw new ChangeError(`"${plan.name}" in Goals & plans replaces it. Change that planned item first.`);
   return appendAudit({ ...doc, recurring: doc.recurring.filter((s) => s.id !== id) }, "recurring.removed", "A regular payment decision removed.", now);
 }
 

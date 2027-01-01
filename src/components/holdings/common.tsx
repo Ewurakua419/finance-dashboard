@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { localToday, type LocalDate } from "@/lib/dates";
 import { readPositiveAmount } from "@/lib/ledger/values";
 import { positionContext, type PositionContext } from "@/lib/holdings";
-import type { CurrencyCode } from "@/lib/money";
+import { money, toDecimalString, type CurrencyCode } from "@/lib/money";
 import type { WorkspaceDocument } from "@/lib/workspace/schema";
 import { useSessionController } from "@/components/session/SessionProvider";
 import { formatMinor } from "@/components/common/format";
@@ -13,8 +13,8 @@ export type Change = Parameters<NonNullable<ReturnType<typeof useSessionControll
 
 export const fmt = (minor: number, currency: CurrencyCode | string) => formatMinor(minor, currency as CurrencyCode);
 export const fmtOrDash = (minor: number | null, currency: CurrencyCode | string) => (minor === null ? "—" : fmt(minor, currency));
-/** Minor units as a plain decimal for an input, e.g. 123456 → "1234.56". */
-export const toInput = (minor: number | null) => (minor === null ? "" : (minor / 100).toFixed(2));
+/** Minor units as a plain decimal for an input, in the currency's own decimal places: 123456 GBP → "1234.56", 1500 XOF → "1500". */
+export const toInput = (minor: number | null, currency: CurrencyCode | string) => (minor === null ? "" : toDecimalString(money(minor, currency)));
 
 /** Messages and a change runner shared by the tabs: every change goes through the session (undoable, audited). */
 export function useRun() {
