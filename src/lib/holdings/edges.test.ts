@@ -86,6 +86,21 @@ describe("a recorded payment when the rate changes", () => {
     expect(told.rows.map((r) => r.scheduledPayment).slice(3)).toEqual([140_000, 140_000]);
   });
 
+  it("clears the loan on the last payment date on or before the end date, when payments fall later in the month than the end date", () => {
+    // Ends on the 1st, paid on the 28th: the last payment is 28 December, not a phantom one in January.
+    const terms = { paymentDay: 28, maturityDate: d("2047-01-01") };
+    const computed = schedule(loan({ ...terms, ratePeriods: [period("2020-01-01", null, "4.5")] }), [obs("2026-12-12", 20_000_000)], { today: d("2026-12-12"), until: d("2048-01-01") });
+    expect(computed.payoffDate).toBe("2046-12-28");
+    expect(computed.rows.at(-1)).toMatchObject({ date: "2046-12-28", closing: 0 });
+    expect(computed.rows[0]?.scheduledPayment).toBe(annuityPayment(20_000_000, "4.5", 241));
+    // A recorded payment recalculated for a later rate also clears by the end date (the Phase 7 walkthrough case).
+    const periods = [period("2026-11-02", "2029-01-01", "4.5"), period("2029-01-02", null, "5.5")];
+    const recalculated = schedule(loan({ ...terms, instalment: 110_000, ratePeriods: periods }), [obs("2026-12-12", 20_000_000)], { today: d("2026-12-12"), until: d("2048-01-01") });
+    expect(recalculated.payoffDate).toBe("2046-12-28");
+    expect(recalculated.rows.at(-1)).toMatchObject({ date: "2046-12-28", closing: 0 });
+    expect(recalculated.stoppedReason).toBeNull();
+  });
+
   it("feeds the stress test, which then shows the payment rising", () => {
     const fixed = loan({ instalment: 105_000, ratePeriods: [period("2020-01-01", "2026-06-30", "4")] });
     const none = stressTest(fixed, [obs("2026-01-01", 20_000_000)], { today: d("2026-01-01"), rateRise: "2", monthlyIncome: null, monthlyEssentials: null, incomeDropPercent: 0, extraMonthlyCost: 0 });

@@ -126,6 +126,15 @@ function monthsBetween(from: LocalDate, to: LocalDate): number {
   return (b.year - a.year) * 12 + (b.month - a.month);
 }
 
+/**
+ * Payment dates from `p` to `end`, both included. A loan ending on the 1st with
+ * payments on the 28th has no payment in its final month, so that month isn't counted.
+ */
+function paymentsLeft(p: LocalDate, end: LocalDate, day: number): number {
+  const { year, month } = toParts(end);
+  return monthsBetween(p, end) + (paymentDateIn(year, month, day) <= end ? 1 : 0);
+}
+
 function paymentDateIn(year: number, month: number, day: number): LocalDate {
   return fromParts(year, month, Math.min(day, daysInMonth(year, month)));
 }
@@ -247,7 +256,7 @@ export function schedule(debt: Liability, observations: readonly Valuation[], op
       else feesPaid += options.refinance.fee;
     }
     // The scheduled (required) payment.
-    const monthsLeft = end ? monthsBetween(p, end) + 1 : null;
+    const monthsLeft = end ? paymentsLeft(p, end, day) : null;
     const changed = [...terms.events].filter((e) => e.kind === "instalment-change" && e.date <= p).at(-1);
     const fixedPayment = changed?.amount ?? (terms.repayment !== "interest-only" ? terms.instalment : null);
     const setOn = changed && changed.date > anchorObs.date ? changed.date : anchorObs.date;

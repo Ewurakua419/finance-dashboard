@@ -50,10 +50,10 @@ A new **Assets & debts** page (in the menu after Cash flow) with five tabs, each
 | Check | Result |
 |---|---|
 | `npm run verify`: typecheck, lint, unit tests, 4 time zones, build, browser tests | PASS |
-| Unit tests | 1,027 passed, 2 skipped (the opt-in fixture regenerator and the synthetic-PDF writer), in each of 4 time zones. 98 new for Phase 7: 20 amortisation, 15 holdings and position, 10 workbook, 13 edge cases, 40 data version 7; plus v7 fixture tests |
+| Unit tests | 1,028 passed, 2 skipped (the opt-in fixture regenerator and the synthetic-PDF writer), in each of 4 time zones. 99 new for Phase 7: 20 amortisation, 15 holdings and position, 10 workbook, 14 edge cases, 40 data version 7; plus v7 fixture tests |
 | Coverage (`src/lib`) | 97.5% statements, 90.6% branches, 98.4% functions, 99.0% lines (thresholds 95/90/95/95). The weakest branch figures are in the XLSX reader (82.7%), options (87.4%) and the workbook (88.2%) |
 | Browser tests against the exact build | 64 passed. 4 are new in `holdings.spec.ts` (holdings and corrections with undo; money set aside and shortfall; mortgage rates, schedule, comparison and stress; workbook export, re-import, template, damaged file and filled-template import with undo). The menu order and narrow-screen checks now include Assets & debts. Each test checks that no request left the computer |
-| Reproducible build | Two builds, same fingerprint `a380de16daee51e66cf4c29d3a64c7ec88c7ace545b44ec631459a406bda80de` (266 files) |
+| Reproducible build | Two builds, same fingerprint `2ca668a31ee1138cb337ff365565ebcc6a45267a50a9a06d03adbe39cf1d91e2` (266 files) |
 | Offline check | Passed: 75 files scanned; 59 inert URL strings, no remote resources |
 | `npm audit` | 0 findings. No new dependencies (the XLSX reader is written for the app) |
 
@@ -84,6 +84,11 @@ A new **Assets & debts** page (in the menu after Cash flow) with five tabs, each
    - Re-importing a correction showed a conflict. It now shows "unchanged".
    - One bad rate row could hide another row's result. Each row now reports separately.
    - A blank cached formula value was refused. It is now read as empty.
+7. **Found while making the screenshot walkthrough (after the first review):**
+   - **Loans ending early in the month kept one payment too many.** A mortgage ending on the 1st with payments on the 28th counted a payment in its final month that never comes. A recalculated payment then left about one month's payment (£1,382 in the walkthrough) owed after the last payment. Only payment dates on or before the end date are now counted, and a test reproduces the case.
+   - **"Cash left" in the option comparison ignored the lump sum.** Paying in (or investing) £10,000 showed the same cash as doing nothing. The lump sum now comes off, and the column is renamed "Uncommitted cash left". "First payment" for paying extra each month now includes the extra.
+   - **The whole-term schedule stopped exactly on the end date,** which hid a balance still owed at the end. It now runs one month past the end date, so that balance is reported.
+   - **The stress test showed the free-help message twice.** It now appears once.
 
 ## Things you should know
 

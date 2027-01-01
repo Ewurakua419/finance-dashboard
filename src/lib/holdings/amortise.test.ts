@@ -222,7 +222,12 @@ describe("comparing choices and stress tests (§10.2)", () => {
     expect(current).toMatchObject({ available: true, firstPayment: 111_166, payoffDate: "2051-01-01", monthsToPayoff: 300, potAtHorizon: 20_000 * 60 + 1_000_000 });
     expect(extra?.interestSaved).toBeGreaterThan(0);
     expect(extra?.monthsSaved).toBeGreaterThan(0);
-    expect(lump?.cashBuffer).toBe(2_000_000);
+    // The first payment of "pay extra" includes the extra; the lump sum (paid in, or invested) leaves uncommitted cash.
+    expect(extra?.firstPayment).toBe(111_166 + 20_000);
+    expect(current?.cashBuffer).toBe(2_000_000);
+    expect(extra?.cashBuffer).toBe(2_000_000);
+    expect(lump?.cashBuffer).toBe(1_000_000);
+    expect(invest?.cashBuffer).toBe(1_000_000);
     expect(lump?.interestSaved).toBeGreaterThan(0);
     expect(refi).toMatchObject({ fees: 99_900 });
     expect(refi?.interestSaved).toBeGreaterThan(0);

@@ -50,7 +50,7 @@ export interface OptionResult {
   readonly potAtHorizon: number;
   /** Pot − balance − upfront costs at the horizon: comparable across options. */
   readonly netAtHorizon: number | null;
-  /** Cash left today after any lump sum and fees, or null when cash isn't known. */
+  /** Uncommitted cash left after the money this option takes from it (a lump sum paid in or invested, fees, charges), or null when cash isn't known. */
   readonly cashBuffer: number | null;
   readonly interestSaved: number | null;
   readonly monthsSaved: number | null;
@@ -127,7 +127,7 @@ export function compareOptions(debt: Liability, observations: readonly Valuation
     return before ? before.closing : (s.anchor?.amount ?? null);
   };
   const results: OptionResult[] = [];
-  const make = (key: OptionKey, s: Schedule | null, extra: { fees?: number; erc?: number; pot: number; upfront: number; notes?: (string | null)[]; reason?: string | null }): OptionResult => {
+  const make = (key: OptionKey, s: Schedule | null, extra: { fees?: number; erc?: number; pot: number; upfront: number; spentNow?: number; monthlyExtra?: number; notes?: (string | null)[]; reason?: string | null }): OptionResult => {
     if (!s || s.rows.length === 0 && s.stoppedReason) {
       return { key, label: LABELS[key], available: false, reason: extra.reason ?? s?.stoppedReason ?? "Not enough information", schedule: s, firstPayment: null, interest: 0, fees: 0, earlyRepaymentCharges: 0, payoffDate: null, monthsToPayoff: null, balanceAtHorizon: null, potAtHorizon: 0, netAtHorizon: null, cashBuffer: null, interestSaved: null, monthsSaved: null, notes: [] };
     }
@@ -143,7 +143,7 @@ export function compareOptions(debt: Liability, observations: readonly Valuation
       available: true,
       reason: null,
       schedule: s,
-      firstPayment: f[0]?.scheduledPayment ?? null,
+      firstPayment: f[0] ? f[0].scheduledPayment + (extra.monthlyExtra ?? 0) : null,
       interest,
       fees,
       earlyRepaymentCharges: erc,
@@ -152,7 +152,7 @@ export function compareOptions(debt: Liability, observations: readonly Valuation
       balanceAtHorizon: balance,
       potAtHorizon: extra.pot,
       netAtHorizon: net,
-      cashBuffer: input.cashAvailable === null ? null : input.cashAvailable - extra.upfront - fees - erc,
+      cashBuffer: input.cashAvailable === null ? null : input.cashAvailable - (extra.spentNow ?? 0) - extra.upfront - fees - erc,
       interestSaved: null,
       monthsSaved: null,
       notes: [s.stoppedReason ? `Calculated only to ${s.rows.at(-1)?.date}: ${s.stoppedReason}` : null, s.balanceDueAtEnd ? `£${(s.balanceDueAtEnd / 100).toFixed(2)} still owed at the end of the term.` : null, ...(extra.notes ?? [])].filter((x): x is string => Boolean(x)),
@@ -166,12 +166,12 @@ export function compareOptions(debt: Liability, observations: readonly Valuation
   if (input.extraMonthly > 0) {
     const s = run({ extraMonthly: { from: addDays(input.today, 1), amount: input.extraMonthly } });
     const erc = earlyRepaymentCharges(debt, s, input.today);
-    results.push(make("extra", s, { pot: lumpMonth <= horizonMonths ? input.lumpSum : 0, upfront: 0, erc: erc.charge, notes: [erc.note] }));
+    results.push(make("extra", s, { pot: lumpMonth <= horizonMonths ? input.lumpSum : 0, upfront: 0, monthlyExtra: input.extraMonthly, erc: erc.charge, notes: [erc.note] }));
   }
   if (input.lumpSum > 0) {
     const s = run({ lumpSums: [{ date: input.lumpSumDate, amount: input.lumpSum }] });
     const erc = earlyRepaymentCharges(debt, s, input.today);
-    results.push(make("lump", s, { pot: input.extraMonthly * horizonMonths, upfront: 0, erc: erc.charge, notes: [erc.note, input.cashAvailable !== null && input.lumpSum > input.cashAvailable ? "The lump sum is more than your uncommitted cash." : null] }));
+    results.push(make("lump", s, { pot: input.extraMonthly * horizonMonths, upfront: 0, spentNow: input.lumpSum, erc: erc.charge, notes: [erc.note, input.cashAvailable !== null && input.lumpSum > input.cashAvailable ? "The lump sum is more than your uncommitted cash." : null] }));
   }
   if (input.refinance) {
     const s = run({ refinance: input.refinance });
@@ -189,7 +189,7 @@ export function compareOptions(debt: Liability, observations: readonly Valuation
   }
   if (input.investReturn !== null && (input.extraMonthly > 0 || input.lumpSum > 0)) {
     const pot = grow(input.extraMonthly, input.lumpSum, lumpMonth, horizonMonths, input.investReturn);
-    results.push(make("invest", current, { pot, upfront: 0, notes: [`Assumes ${input.investReturn}% a year after charges, every year. Returns can be lower or negative, and the money may not be available when you need it.`] }));
+    results.push(make("invest", current, { pot, upfront: 0, spentNow: input.lumpSum, notes: [`Assumes ${input.investReturn}% a year after charges, every year. Returns can be lower or negative, and the money may not be available when you need it.`] }));
   }
   const ref = results.find((r) => r.key === "current");
   return results.map((r) => {

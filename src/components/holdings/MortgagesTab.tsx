@@ -216,7 +216,8 @@ function ScheduleView({ doc, debt, context }: { doc: WorkspaceDocument; debt: Li
   const now = today();
   const paid = context.payments?.get(debt.id);
   const s = useMemo(() => {
-    const until = full ? (debt.terms?.maturityDate ?? addMonths(now, 480)) : addMonths(now, 24);
+    // One month past the end date, so a balance left at the end is reported rather than cut off.
+    const until = full ? addMonths(debt.terms?.maturityDate ?? addMonths(now, 480), 1) : addMonths(now, 24);
     return schedule(debt, effectiveValuations(doc, debt.id), { until, today: now, payments: paid?.seen ?? [], paymentsCoverUntil: paid?.coverUntil ?? null, maxMonths: 600 });
   }, [doc, debt, full, now, paid]);
   const years = useMemo(() => {
@@ -359,7 +360,7 @@ function Compare({ doc, debt, context }: { doc: WorkspaceDocument; debt: Liabili
       {results && (
         <div className="table-wrap">
           <table className="table table-compact" data-testid="compare-table">
-            <thead><tr><th scope="col">Option</th><th scope="col" className="num">First payment</th><th scope="col" className="num">Interest</th><th scope="col" className="num">Charges and fees</th><th scope="col">Paid off</th><th scope="col" className="num">Net at the end</th><th scope="col" className="num">Cash left today</th></tr></thead>
+            <thead><tr><th scope="col">Option</th><th scope="col" className="num">First payment</th><th scope="col" className="num">Interest</th><th scope="col" className="num">Charges and fees</th><th scope="col">Paid off</th><th scope="col" className="num">Net at the end</th><th scope="col" className="num">Uncommitted cash left</th></tr></thead>
             <tbody>
               {results.map((r) => (
                 <tr key={r.key} data-testid="compare-row" data-key={r.key} data-available={r.available}>
@@ -432,7 +433,7 @@ function Stress({ doc, debt, context }: { doc: WorkspaceDocument; debt: Liabilit
           {result.signpost && <p className="callout" data-testid="stress-signpost">{result.signpost}</p>}
         </div>
       )}
-      <p className="field-note">{HELP_SIGNPOST}</p>
+      {!result?.signpost && <p className="field-note">{HELP_SIGNPOST}</p>}
     </div>
   );
 }
