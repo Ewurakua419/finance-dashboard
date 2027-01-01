@@ -33,7 +33,12 @@
  *    since Phase 7. It must open through the v6 → v7 migration, its reserve
  *    becoming an earmark (money set aside).
  *  - workspace-v7.hfw: data version 7 (Phase 7): the Phase 6 content built
- *    with this build, plus holdings and property. To regenerate it (only when deliberately starting a new fixture
+ *    with this build, plus a person-owned Stocks & Shares ISA with an
+ *    optional investment split and a corrected value, the current account's
+ *    details (access), a property with a part-and-part mortgage (dated rate
+ *    periods, a payment holiday, a fee added, a linked regular payment), a
+ *    credit-card debt, and money set aside (one used for its purpose).
+ *    CURRENT. To regenerate it (only when deliberately starting a new fixture
  *    generation, never to "fix" a failing test):
  *      UPDATE_WORKSPACE_FIXTURE=1 npx vitest run tests/unit/workspace-fixture.test.ts
  *
@@ -57,7 +62,7 @@ import { accountIdentity, addAccount, addManualTransaction, addPerson, identityF
 import { addBeneficiary, addCategory, categoryByKey, draftFromTransaction, saveRule, setBudget, setCategory, splitTransaction } from "@/lib/categories";
 import { confirmMatches, dismissSuggestion, saveFxRate } from "@/lib/reconcile";
 import { decideSeries, saveTagRule, setChangeThreshold, setCoverAccount, setEssentialMonthly, setSpendingType } from "@/lib/cashflow";
-import { addEarmark } from "@/lib/holdings/earmarks";
+import { addAsset, addDebtEvent, addEarmark, addPropertyWithMortgages, correctValue, effectiveValuations, holdingForAccount, setEarmarkStatus, setRates } from "@/lib/holdings";
 import { savePdfLayout } from "@/lib/pdf";
 import { CURRENT_SCHEMA_VERSION, createWorkspaceDocument, decodeDocument, encodeDocument, setAutoLockMinutes } from "@/lib/workspace";
 import { layoutFromPreview, nodePdfReader } from "../support/pdf";
@@ -72,6 +77,7 @@ const V3_PASSPHRASE = "SYNTHETIC fixture passphrase v3";
 const V4_PASSPHRASE = "SYNTHETIC fixture passphrase v4";
 const V5_PASSPHRASE = "SYNTHETIC fixture passphrase v5";
 const V6_PASSPHRASE = "SYNTHETIC fixture passphrase v6";
+const V7_PASSPHRASE = "SYNTHETIC fixture passphrase v7";
 
 async function open(name: string, passphrase: string) {
   const bytes = toBytes(await readFile(fixture(name)));
@@ -441,6 +447,74 @@ describe("committed v6 workspace fixture (frozen)", () => {
     // Earlier content is still there.
     expect(doc.rules).toHaveLength(1);
     expect(doc.links).toHaveLength(1);
+    expect(JSON.stringify(doc)).not.toContain("99990001");
+  });
+});
+
+/** Phase 7 additions on top of the Phase 6 content. */
+async function buildV7Document() {
+  let doc = await buildV6Document();
+  const d = (x: string) => x as LocalDate;
+  const person = doc.persons[0];
+  const current = doc.accounts.find((a) => a.type === "current");
+  const tithe = doc.recurring.find((r) => r.name === "SYNTHETIC Tithe");
+  if (!person || !current || !tithe) throw new Error("fixture setup failed: Phase 6 content");
+  const base = { provider: "SYNTHETIC provider", currency: "GBP", ownerIds: [person.id], accountId: null, inHousehold: true, status: "active" as const, openedOn: null, closedOn: null };
+  const isa = addAsset(doc, { ...base, type: "stocks-isa", nickname: "SYNTHETIC ISA", access: "instant", accessNote: "", allocation: [{ assetClass: "global-shares", percent: 80 }, { assetClass: "bonds", percent: 20 }], noMortgage: false }, { date: d("2026-06-30"), amount: 1_200_000, source: "provider", note: "" }, T0);
+  doc = isa.doc;
+  const first = effectiveValuations(doc, isa.asset.id)[0];
+  if (!first) throw new Error("fixture setup failed: value");
+  doc = correctValue(doc, first.id, { date: d("2026-06-30"), amount: 1_210_000, source: "provider", note: "SYNTHETIC corrected" }, T0).doc;
+  doc = holdingForAccount(doc, current.id, T0).doc;
+  const home = addPropertyWithMortgages(
+    doc,
+    {
+      property: { ...base, type: "property", nickname: "SYNTHETIC home", access: "locked", accessNote: "", allocation: [], noMortgage: false },
+      value: { date: d("2026-01-15"), amount: 45_000_000, source: "valuer", note: "" },
+      mortgages: [{ debt: { ...base, type: "mortgage", nickname: "SYNTHETIC mortgage", terms: { repayment: "mixed", interestOnlyPart: 5_000_000, instalment: 150_000, paymentDay: 28, firstPaymentDate: d("2021-02-28"), maturityDate: d("2046-01-28"), interestMethod: "monthly", overpaymentAllowance: "10", earlyRepaymentCharge: "3", earlyRepaymentUntil: d("2027-12-31"), paymentSeriesId: tithe.id } }, balance: { date: d("2026-01-28"), amount: 25_000_000, source: "lender", note: "" } }],
+    },
+    T0,
+  );
+  const mortgage = home.mortgages[0];
+  if (!mortgage) throw new Error("fixture setup failed: mortgage");
+  doc = setRates(home.doc, mortgage.id, [{ from: d("2023-01-01"), until: d("2027-12-31"), kind: "fixed", annualRate: "4.29", source: "supplied", note: "" }, { from: d("2028-01-01"), until: null, kind: "variable", annualRate: "6.5", source: "assumed", note: "SYNTHETIC assumption" }], T0);
+  doc = addDebtEvent(doc, mortgage.id, { date: d("2026-04-28"), kind: "payment-holiday", amount: null, note: "" }, T0);
+  doc = addDebtEvent(doc, mortgage.id, { date: d("2026-05-02"), kind: "fee-added", amount: 99_900, note: "" }, T0);
+  const set = addEarmark(doc, { accountId: current.id, currency: "GBP", amount: 30_000, purpose: "SYNTHETIC school trip", kind: "goal", from: d("2026-06-01"), until: d("2026-09-01") }, T0);
+  doc = setEarmarkStatus(set.doc, set.earmark.id, "fulfilled", d("2026-06-20"), T0);
+  return doc;
+}
+
+describe("committed v7 workspace fixture (current)", () => {
+  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v7 fixture", async () => {
+    const master = await deriveMasterKey(V7_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
+    await writeFile(fixture("workspace-v7.hfw"), await encryptWorkspace(encodeDocument(await buildV7Document()), master));
+  });
+
+  it("exists and has production key settings", async () => {
+    expect(existsSync(fixture("workspace-v7.hfw"))).toBe(true);
+    const { header } = await open("workspace-v7.hfw", V7_PASSPHRASE);
+    expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
+  });
+
+  it("opens with this build with its holdings, terms, corrected value and money set aside intact", async () => {
+    const { decoded } = await open("workspace-v7.hfw", V7_PASSPHRASE);
+    expect(decoded).toMatchObject({ fromVersion: 7, migrated: false });
+    expect(CURRENT_SCHEMA_VERSION).toBe(7);
+    const doc = decoded.document;
+    const isa = doc.assets.find((a) => a.nickname === "SYNTHETIC ISA");
+    expect(isa).toMatchObject({ type: "stocks-isa", allocation: [{ assetClass: "global-shares", percent: 80 }, { assetClass: "bonds", percent: 20 }], ownerIds: [doc.persons[0]?.id] });
+    expect(doc.valuations.filter((v) => v.holdingId === isa?.id).map((v) => [v.amount, v.corrects === null])).toEqual([[1_200_000, true], [1_210_000, false]]);
+    expect(doc.assets.find((a) => a.type === "current")).toMatchObject({ accountId: doc.accounts.find((a) => a.type === "current")?.id, access: "instant" });
+    const home = doc.assets.find((a) => a.type === "property");
+    const mortgage = doc.liabilities.find((l) => l.type === "mortgage");
+    expect(mortgage).toMatchObject({ propertyId: home?.id, terms: expect.objectContaining({ repayment: "mixed", interestOnlyPart: 5_000_000, instalment: 150_000, earlyRepaymentCharge: "3", paymentSeriesId: doc.recurring.find((r) => r.name === "SYNTHETIC Tithe")?.id }) });
+    expect(mortgage?.terms?.ratePeriods.map((r) => [r.from, r.annualRate, r.source])).toEqual([["2023-01-01", "4.29", "supplied"], ["2028-01-01", "6.5", "assumed"]]);
+    expect(mortgage?.terms?.events.map((e) => e.kind)).toEqual(["payment-holiday", "fee-added"]);
+    expect(doc.earmarks.map((e) => [e.purpose, e.status])).toEqual([["SYNTHETIC holiday", "active"], ["SYNTHETIC school trip", "fulfilled"]]);
+    // Earlier content is still there.
+    expect(doc.recurring).toHaveLength(2);
+    expect(doc.rules).toHaveLength(1);
     expect(JSON.stringify(doc)).not.toContain("99990001");
   });
 });

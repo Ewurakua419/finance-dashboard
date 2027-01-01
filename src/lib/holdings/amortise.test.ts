@@ -3,6 +3,7 @@
  * by hand. SYNTHETIC loans only.
  */
 import { describe, expect, it } from "vitest";
+import { must } from "../../../tests/support/ledger";
 import type { LocalDate } from "../dates";
 import type { DebtEvent, DebtTerms, Liability, RatePeriod, Valuation } from "../workspace/schema";
 import { annuityPayment, estimatedBalance, nextRateChange, rateOn, schedule } from "./amortise";
@@ -106,7 +107,7 @@ describe("schedule (§10.2)", () => {
 
   it("re-anchors on a later lender balance and keeps the difference with an explanation", () => {
     const s = schedule(loan(), [...START, obs("2026-03-01", 19_900_000)], { today: d("2026-12-31"), until: d("2026-04-30"), anchorOnOrBefore: d("2026-01-01") });
-    expect(s.reanchors).toEqual([expect.objectContaining({ date: "2026-03-01", observed: 19_900_000, difference: 19_900_000 - s.reanchors[0]!.estimate })]);
+    expect(s.reanchors).toEqual([expect.objectContaining({ date: "2026-03-01", observed: 19_900_000, difference: 19_900_000 - must(s.reanchors[0]).estimate })]);
     expect(s.reanchors[0]?.explanation).toContain("lender's balance is lower");
     expect(s.rows[1]).toMatchObject({ closing: 19_900_000, balanceBasis: "lender" });
     expect(s.rows[2]?.opening).toBe(19_900_000);
@@ -132,7 +133,7 @@ describe("schedule (§10.2)", () => {
     expect(s.rows[0]).toMatchObject({ payment: 0, paymentBasis: "holiday", closing: 20_075_000, requiredPrincipal: -75_000 });
     expect(s.negativeAmortisation).toBe(false); // a holiday is not flagged as negative amortisation
     expect(s.rows[1]).toMatchObject({ feesAdded: 99_900, feesPaid: 5_000 });
-    expect(s.rows[1]?.closing).toBe(s.rows[1]!.opening + s.rows[1]!.interest + 99_900 - s.rows[1]!.payment);
+    expect(s.rows[1]?.closing).toBe(must(s.rows[1]).opening + must(s.rows[1]).interest + 99_900 - must(s.rows[1]).payment);
     expect(s.rows[2]?.overpayment).toBe(1_000_000);
     expect(s.rows[3]?.scheduledPayment).toBe(120_000);
     expect(s.totals).toMatchObject({ feesAdded: 99_900, feesPaid: 5_000, overpayments: 1_000_000 });
@@ -159,7 +160,7 @@ describe("schedule (§10.2)", () => {
     expect(none.stoppedReason).toContain("No interest rate is recorded for 2026-02-01");
     const withAssumption = loan({ ratePeriods: [rate("2020-01-01", "2026-03-31", "4.5"), rate("2026-04-01", null, "5.25", "assumed")] });
     expect(schedule(withAssumption, START, { today: d("2026-01-01"), until: d("2026-05-31") }).rows.map((r) => r.rate)).toEqual(["4.5", "4.5", "5.25", "5.25"]);
-    expect(nextRateChange(fixEnds.terms!.ratePeriods, d("2026-02-01"))).toMatchObject({ date: "2026-04-01", known: expect.objectContaining({ annualRate: null }) });
+    expect(nextRateChange(must(fixEnds.terms).ratePeriods, d("2026-02-01"))).toMatchObject({ date: "2026-04-01", known: expect.objectContaining({ annualRate: null }) });
     expect(nextRateChange([rate("2027-01-01", null, "3")], d("2026-02-01"))?.date).toBe("2027-01-01");
     expect(nextRateChange([], d("2026-02-01"))).toBeNull();
     expect(rateOn([], d("2026-02-01"))).toBeNull();
@@ -176,7 +177,7 @@ describe("schedule (§10.2)", () => {
   it("refinances from a date with a new rate, term and fee", () => {
     const s = schedule(loan(), START, { today: d("2026-01-01"), until: d("2026-04-30"), refinance: { from: d("2026-03-01"), annualRate: "3.5", termMonths: 120, fee: 99_900, feeAdded: true } });
     expect(s.rows[1]).toMatchObject({ rate: "3.5", feesAdded: 99_900 });
-    expect(s.rows[1]?.scheduledPayment).toBe(annuityPayment(s.rows[1]!.opening + 99_900, "3.5", 120));
+    expect(s.rows[1]?.scheduledPayment).toBe(annuityPayment(must(s.rows[1]).opening + 99_900, "3.5", 120));
     expect(s.rows[2]?.scheduledPayment).toBe(s.rows[1]?.scheduledPayment);
     const toEnd = schedule(loan(), START, { today: d("2026-01-01"), until: d("2040-01-01"), refinance: { from: d("2026-03-01"), annualRate: "3.5", termMonths: 120, fee: 0, feeAdded: false } });
     expect(toEnd.payoffDate).toBe("2036-02-01"); // 120 payments from 1 March 2026
@@ -191,6 +192,22 @@ describe("schedule (§10.2)", () => {
     expect(estimatedBalance(loan(), [], d("2025-12-31"), { today: d("2026-12-31") })).toMatchObject({ amount: null, reason: "No balance recorded yet." });
     expect(estimatedBalance({ ...loan(), terms: null }, START, d("2026-03-15"), { today: d("2026-12-31") })).toMatchObject({ amount: null });
     expect(estimatedBalance(loan({ ratePeriods: [] }), START, d("2026-03-15"), { today: d("2026-12-31") })).toMatchObject({ amount: null, reason: expect.stringContaining("No interest rate") });
+  });
+});
+
+describe("PRD R9-D fixture: £250,000 at 4%, £1,500 at the end of each month, £450,000 property", () => {
+  it("matches the PRD's interest, balances and equity for the first three months", () => {
+    const fixture = loan({ instalment: 150_000, paymentDay: 31, maturityDate: d("2056-01-31"), ratePeriods: [rate("2026-01-01", null, "4")] });
+    const s = schedule(fixture, [obs("2026-01-31", 25_000_000)], { today: d("2026-01-31"), until: d("2026-04-30") });
+    expect(s.rows.map((r) => [r.date, r.interest, r.payment - r.interest, r.closing])).toEqual([
+      ["2026-02-28", 83_333, 66_667, 24_933_333],
+      ["2026-03-31", 83_111, 66_889, 24_866_444],
+      ["2026-04-30", 82_888, 67_112, 24_799_332],
+    ]);
+    // Equity with the property value unchanged at £450,000.
+    expect(s.rows.map((r) => 45_000_000 - r.closing)).toEqual([20_066_667, 20_133_556, 20_200_668]);
+    expect(s.rows.every((r) => r.paymentBasis === "projected")).toBe(true); // projected, never actual
+    expect(s.method).toBe("Monthly interest (annual rate ÷ 12)");
   });
 });
 

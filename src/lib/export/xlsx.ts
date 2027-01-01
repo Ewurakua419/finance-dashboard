@@ -119,7 +119,7 @@ function cellXml(cell: XlsxCell, ref: string): string {
   if ("formula" in cell) {
     if (!FORMULA_SAFE.test(cell.formula)) throw new RangeError("formula contains characters the app never writes");
     const style = s(styleOf(cell.format, "calc"));
-    const cached = cell.cached ?? null;
+    const cached = cell.format !== "text" && cell.cached === "" ? null : (cell.cached ?? null);
     if (cell.format === "text") return `<c r="${ref}" t="str"${style}><f>${xmlEscape(cell.formula)}</f>${cached === null ? "" : `<v>${xmlEscape(cached)}</v>`}</c>`;
     if (cached !== null && !DECIMAL.test(cached)) throw new RangeError(`"${cached}" is not a plain decimal number`);
     return `<c r="${ref}"${style}><f>${xmlEscape(cell.formula)}</f>${cached === null ? "" : `<v>${cached}</v>`}</c>`;

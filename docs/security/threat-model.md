@@ -194,6 +194,20 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | Formula injection or account numbers in the cash-flow export | Formula-safe text cells, 6+ digit runs masked, privacy confirmation and audit entry before download | ✅ tested (`use-of-income.test.ts`) |
 | Cash-flow figures contacting the network | All calculation on this device; no new dependencies; offline check and browser tests record requests and require none off the computer | ✅ tested (`cashflow.spec.ts`) |
 
+### Phase 7 additions: assets, debts, mortgages and the valuation workbook
+| Threat here | Control | Status |
+|---|---|---|
+| Net worth overstated by a missing value read as zero, or a debt assumed absent | Missing values are named exclusions and never zero; net worth is labelled partial; a property is mortgage-free only when the owner ticks it; equity says "can't confirm" otherwise (D56) | ✅ tested (`holdings.test.ts`, `edges.test.ts`) |
+| History silently rewritten by a correction | Corrections add a new valuation pointing at the original, which stays visible as "Corrected"; v7 validation refuses self-references and loops (D55, D62) | ✅ tested (`holdings.test.ts`, `version7.test.ts`) |
+| An estimated mortgage balance presented as the lender's figure, or a missed payment hidden | Estimates are labelled with their anchor; unknown rates stop the schedule; months without a payment within statement coverage are flagged; payments after coverage are projections (D58) | ✅ tested (`amortise.test.ts`: PRD R9-D to the penny; `edges.test.ts`) |
+| Option comparisons read as advice, or a stress shortfall without help | Assumptions are labelled as the owner's; results are a comparison, not advice; a shortfall or missed payment shows the MoneyHelper / StepChange / Citizens Advice signpost (D59) | ✅ tested (`amortise.test.ts`, `holdings.spec.ts`) |
+| Zip bomb, oversized or malformed workbook exhausting memory | 10 MB file, 40 MB per part, 80 MB total, 2,000 entries, 60,000 rows, 200 columns; inflation capped as it streams; CRC and size checked; ZIP64, encryption and unknown methods refused (D61) | ✅ tested (`workbook.test.ts`: tampered, encrypted, bad method, size, bomb, rows) |
+| Formula injection through the workbook (in or out) | Formulas are never evaluated on import; a formula in an input cell is refused with its location; worked-out columns are dropped; exported text is always a string; the writer refuses any formula outside a strict allow-list (D60, D61) | ✅ tested (`workbook.test.ts`) |
+| An import overwrites newer changes or merges another household's data | Records changed after the workbook was made, same-date different values, name clashes and duplicate earmarks need a decision; another household's file is refused whole; the preview comes first and the import is one undoable change with an audit entry (D60) | ✅ tested (`workbook.test.ts`, `edges.test.ts`, `holdings.spec.ts`) |
+| Account numbers or private data in the exported workbook | Statement accounts appear by masked label (••last4); notes with six or more digits are refused at entry; privacy confirmation and audit entry before download; the file is described as not encrypted | ✅ tested (`workbook.test.ts`, `holdings.spec.ts`) |
+| A tampered v7 file injects bad references, shared payment series or overlapping rates | Strict v7 validation of every reference, rate period, limit and note (D62) | ✅ tested (`version7.test.ts`: 40 tests) |
+| Holdings or the workbook contacting the network | No new dependencies (the XLSX reader is in the app); offline check and browser tests record requests and require none off the computer | ✅ tested (`holdings.spec.ts`) |
+
 ## 4. Residual risks explained to the owner
 
 - An offline app cannot protect an unlocked session, a compromised Windows account or malware on the device.

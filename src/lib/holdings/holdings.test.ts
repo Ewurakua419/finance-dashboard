@@ -4,7 +4,7 @@
  * SYNTHETIC data only (fake 9999xxxx numbers).
  */
 import { describe, expect, it } from "vitest";
-import { expectValid, freshDoc, importFiles, setKey, T0, later } from "../../../tests/support/ledger";
+import { expectValid, freshDoc, importFiles, later, must, setKey, T0 } from "../../../tests/support/ledger";
 import { monthlyStatements, ordinaryMonth } from "../../../tests/synthetic/cashflow";
 import { lloyds, savings, templateStatement, type StatementSpec } from "../../../tests/synthetic/household";
 import { decideSeries, draftOf } from "../cashflow";
@@ -104,17 +104,21 @@ const ctx = (doc: WorkspaceDocument, today = "2026-12-31") => positionContext(do
 
 describe("assets, debts and dated values (§9.1, §9.2)", () => {
   it("adds an asset with its first value, keeps every value, and corrects without losing the original", () => {
-    let { doc, asset: a } = addAsset(freshDoc(), asset(), value("2026-01-31", 500_000), T0);
+    const first = addAsset(freshDoc(), asset(), value("2026-01-31", 500_000), T0);
+
+    let doc = first.doc;
+
+    const a = first.asset;
     doc = recordValue(doc, a.id, value("2026-02-28", 520_000), later(1)).doc;
     expect(() => recordValue(doc, a.id, value("2026-02-28", 1), later(2))).toThrow("Use Correct");
-    const feb = effectiveValuations(doc, a.id).at(-1)!;
+    const feb = must(effectiveValuations(doc, a.id).at(-1));
     const fixed = correctValue(doc, feb.id, value("2026-02-28", 521_000, "owner", "typo"), later(3));
     doc = fixed.doc;
     expect(effectiveValuations(doc, a.id).map((v) => v.amount)).toEqual([500_000, 521_000]);
     expect(doc.valuations).toHaveLength(3); // the original is kept
     expect(fixed.valuation.corrects).toBe(feb.id);
     expect(() => correctValue(doc, feb.id, value("2026-02-28", 1), later(4))).toThrow("already corrected");
-    expect(() => correctValue(doc, effectiveValuations(doc, a.id)[1]!.id, value("2026-01-31", 1), later(4))).toThrow("already a value for that date");
+    expect(() => correctValue(doc, must(effectiveValuations(doc, a.id)[1]).id, value("2026-01-31", 1), later(4))).toThrow("already a value for that date");
     expect(() => correctValue(doc, "val_missing" as never, value("2026-01-31", 1), later(4))).toThrow("no longer exists");
     expect(() => recordValue(doc, a.id, value("2026-03-31", -1), later(4))).toThrow("isn't negative");
     expect(() => recordValue(doc, a.id, value("2026-03-31", 1, "owner", "acct 12345678"), later(4))).toThrow("account or phone numbers");
@@ -155,7 +159,11 @@ describe("assets, debts and dated values (§9.1, §9.2)", () => {
   });
 
   it("checks loan terms and keeps rate periods and loan changes when details change", () => {
-    let { doc, liability } = addDebt(freshDoc(), debt(), value("2026-01-01", 20_000_000, "lender"), T0);
+    const first = addDebt(freshDoc(), debt(), value("2026-01-01", 20_000_000, "lender"), T0);
+
+    let doc = first.doc;
+
+    const liability = first.liability;
     const bad: [Partial<DebtTermsInput>, string][] = [
       [{ repayment: "mixed" }, "how much of the balance is interest-only"],
       [{ interestOnlyPart: 100 }, "part-and-part"],
@@ -193,7 +201,7 @@ describe("assets, debts and dated values (§9.1, §9.2)", () => {
     expect(doc.liabilities[0]).toMatchObject({ nickname: "SYNTHETIC home loan", terms: expect.objectContaining({ instalment: 111_166 }) });
     expect(doc.liabilities[0]?.terms?.ratePeriods).toHaveLength(2);
     expect(doc.liabilities[0]?.terms?.events).toHaveLength(2);
-    doc = removeDebtEvent(doc, liability.id, doc.liabilities[0]!.terms!.events[0]!.id, later(7));
+    doc = removeDebtEvent(doc, liability.id, must(must(must(doc.liabilities[0]).terms).events[0]).id, later(7));
     expect(doc.liabilities[0]?.terms?.events).toHaveLength(1);
     expect(() => removeDebtEvent(doc, liability.id, "dev_missing" as never, later(8))).toThrow("no longer exists");
     expect(() => updateDebt(doc, "debt_missing" as never, debt(), later(8))).toThrow("no longer exists");
@@ -226,7 +234,7 @@ describe("assets, debts and dated values (§9.1, §9.2)", () => {
     const without = removeHolding(doc, result.property.id, later(1));
     expect(without.liabilities.map((l) => l.propertyId)).toEqual([null, null]);
     expect(without.valuations).toHaveLength(2);
-    doc = removeHolding(doc, result.mortgages[1]!.id, later(2));
+    doc = removeHolding(doc, must(result.mortgages[1]).id, later(2));
     expect(doc.valuations).toHaveLength(2);
     expect(() => removeHolding(doc, "debt_missing" as never, later(3))).toThrow("no longer exists");
 
@@ -239,7 +247,11 @@ describe("assets, debts and dated values (§9.1, §9.2)", () => {
   });
 
   it("records optional investment lines whose total is the account's value on that date", () => {
-    let { doc, asset: isa } = addAsset(freshDoc(), asset({ type: "stocks-isa", nickname: "SYNTHETIC ISA" }), null, T0);
+    const first = addAsset(freshDoc(), asset({ type: "stocks-isa", nickname: "SYNTHETIC ISA" }), null, T0);
+
+    let doc = first.doc;
+
+    const isa = first.asset;
     doc = setInvestmentLines(doc, isa.id, d("2026-03-31"), [{ name: "SYNTHETIC global tracker", assetClass: "global-shares", units: "12.345", value: 1_000_000 }, { name: "SYNTHETIC gilt fund", assetClass: "bonds", units: null, value: 250_000 }], later(1));
     expect(effectiveValuations(doc, isa.id)).toEqual([expect.objectContaining({ date: "2026-03-31", amount: 1_250_000, note: "Total of 2 lines" })]);
     // Same lines again: no new value. Changed lines on that date correct it.
@@ -278,7 +290,11 @@ describe("assets, debts and dated values (§9.1, §9.2)", () => {
 
 describe("money set aside (§9.3 earmarks)", () => {
   it("is dated, can be released or used from a date, and is in force only between those dates", () => {
-    let { doc, earmark } = addEarmark(freshDoc(), { accountId: null, currency: "GBP" as never, amount: 100_000, purpose: " SYNTHETIC boiler fund ", kind: "goal", from: d("2026-02-01"), until: null }, T0);
+    const first = addEarmark(freshDoc(), { accountId: null, currency: "GBP" as never, amount: 100_000, purpose: " SYNTHETIC boiler fund ", kind: "goal", from: d("2026-02-01"), until: null }, T0);
+
+    let doc = first.doc;
+
+    const earmark = first.earmark;
     expect(earmark).toMatchObject({ purpose: "SYNTHETIC boiler fund", status: "active", statusDate: null });
     expect(earmarksAt(doc, d("2026-01-31"))).toHaveLength(0);
     expect(earmarksAt(doc, d("2026-02-01"))).toHaveLength(1);
@@ -321,13 +337,13 @@ async function household(): Promise<WorkspaceDocument> {
   return expectValid(doc);
 }
 
-const accountNamed = (doc: WorkspaceDocument, nickname: string) => doc.accounts.find((a) => a.nickname === nickname)!;
+const accountNamed = (doc: WorkspaceDocument, nickname: string) => must(doc.accounts.find((a) => a.nickname === nickname));
 
 describe("the position on a date (§9.4)", () => {
   it("takes statement balances as printed, calculates between statements only when they cover every day, and never back-fills", async () => {
     const doc = await household();
     const current = accountNamed(doc, "SYNTHETIC Lloyds current");
-    const item = (date: string) => positionAt(doc, d(date), ctx(doc)).items.find((i) => i.account?.id === current.id)!;
+    const item = (date: string) => must(positionAt(doc, d(date), ctx(doc)).items.find((i) => i.account?.id === current.id));
     // 500 + 3,000 − 1,610.99 = 1,889.01 at the end of January.
     expect(item("2026-01-31")).toMatchObject({ amount: 188_901, basis: "printed", verification: "Matches statement", valueDate: "2026-01-31", accessible: true });
     expect(item("2025-12-31")).toMatchObject({ amount: 50_000, basis: "printed", source: expect.stringContaining("Opening balance") });
@@ -361,7 +377,7 @@ describe("the position on a date (§9.4)", () => {
     const current = accountNamed(doc, "SYNTHETIC Lloyds current");
     // The saver's access isn't stated yet: counted, with a note.
     let p = positionAt(doc, d("2026-04-30"), ctx(doc));
-    const saverItem = p.items.find((i) => i.account?.id === saver.id)!;
+    const saverItem = must(p.items.find((i) => i.account?.id === saver.id));
     expect(saverItem).toMatchObject({ accessible: true, note: expect.stringContaining("Access not stated") });
     // Give it 95 days' notice: no longer accessible cash.
     const linked = holdingForAccount(doc, saver.id, T0);
@@ -387,7 +403,7 @@ describe("the position on a date (§9.4)", () => {
     const views = seriesViews(doc, d("2026-04-30"));
     const suggestions = instalmentSuggestions(doc, views);
     expect(suggestions[0]).toMatchObject({ amount: 90_000, paymentDay: 1, confidence: "high", evidence: expect.stringContaining("monthly payments to") });
-    const series = decideSeries(doc, { ...draftOf(suggestions[0]!.series), name: "SYNTHETIC mortgage payment" }, "confirmed", T0);
+    const series = decideSeries(doc, { ...draftOf(must(suggestions[0]).series), name: "SYNTHETIC mortgage payment" }, "confirmed", T0);
     doc = series.doc;
     const added = addPropertyWithMortgages(
       doc,
@@ -398,19 +414,19 @@ describe("the position on a date (§9.4)", () => {
       },
       T0,
     );
-    doc = setRates(added.doc, added.mortgages[0]!.id, [{ from: d("2025-01-01"), until: null, kind: "fixed", annualRate: "4.8", source: "supplied", note: "" }], T0);
+    doc = setRates(added.doc, must(added.mortgages[0]).id, [{ from: d("2025-01-01"), until: null, kind: "fixed", annualRate: "4.8", source: "supplied", note: "" }], T0);
     expect(instalmentSuggestions(doc, seriesViews(doc, d("2026-04-30")))).toHaveLength(0); // already linked
     expect(() => addDebt(doc, debt({ nickname: "SYNTHETIC second", terms: terms({ paymentSeriesId: series.series.id }) }), null, T0)).toThrow("One payment can't pay two debts");
     expectValid(doc);
 
     const context = ctx(doc, "2026-04-30");
-    expect(context.payments?.get(added.mortgages[0]!.id)).toMatchObject({ coverUntil: "2026-04-30", seen: expect.arrayContaining([{ date: "2026-02-01", amount: 90_000 }]) });
+    expect(context.payments?.get(must(added.mortgages[0]).id)).toMatchObject({ coverUntil: "2026-04-30", seen: expect.arrayContaining([{ date: "2026-02-01", amount: 90_000 }]) });
     const p = positionAt(doc, d("2026-04-30"), context);
-    const mortgage = p.items.find((i) => i.liability?.id === added.mortgages[0]!.id)!;
+    const mortgage = must(p.items.find((i) => i.liability?.id === must(added.mortgages[0]).id));
     // From the lender's £150,000 on 1 Jan: 0.4% interest a month, £900 paid on 1 Feb, 1 Mar and 1 Apr:
     // 149,700.00 → 149,398.80 → 149,096.40.
     expect(mortgage).toMatchObject({ basis: "estimate", amount: 14_909_640, verification: "Calculated estimate", valueDate: "2026-04-30" });
-    const home = p.property[0]!;
+    const home = must(p.property[0]);
     expect(home.equity).toBe(25_000_000 - 14_909_640);
     expect(home.ltv).toBe("59.6%");
     expect(home.note).toContain("Property valued on 2026-01-10");
@@ -419,15 +435,15 @@ describe("the position on a date (§9.4)", () => {
     expect(p.netWorth).toBe(p.totalAssets - p.totalLiabilities);
 
     // Without a rate after the fix, the last lender figure is shown with the reason.
-    const noRate = setRates(doc, added.mortgages[0]!.id, [{ from: d("2025-01-01"), until: d("2026-02-28"), kind: "fixed", annualRate: "4.8", source: "supplied", note: "" }], T0);
-    const stuck = positionAt(noRate, d("2026-04-30"), ctx(noRate, "2026-04-30")).items.find((i) => i.liability)!;
+    const noRate = setRates(doc, must(added.mortgages[0]).id, [{ from: d("2025-01-01"), until: d("2026-02-28"), kind: "fixed", annualRate: "4.8", source: "supplied", note: "" }], T0);
+    const stuck = must(positionAt(noRate, d("2026-04-30"), ctx(noRate, "2026-04-30")).items.find((i) => i.liability));
     expect(stuck).toMatchObject({ amount: 15_000_000, valueDate: "2026-01-01", note: expect.stringContaining("Showing the balance on 2026-01-01") });
   });
 
   it("can't confirm equity without a mortgage or a 'no mortgage' answer, and explains each gap", () => {
     const added = addPropertyWithMortgages(freshDoc(), { property: asset({ type: "property", nickname: "SYNTHETIC flat", access: "locked" }), value: value("2026-01-10", 20_000_000, "owner"), mortgages: [] }, T0);
     let doc = added.doc;
-    const at = (date: string) => positionAt(doc, d(date), ctx(doc)).property[0]!;
+    const at = (date: string) => must(positionAt(doc, d(date), ctx(doc)).property[0]);
     expect(at("2026-02-01")).toMatchObject({ equity: null, note: expect.stringContaining("equity can't be confirmed") });
     expect(at("2026-01-01")).toMatchObject({ equity: null, note: "No value for the property on this date." });
     doc = setNoMortgage(doc, added.property.id, true, T0);
@@ -461,7 +477,11 @@ describe("the position on a date (§9.4)", () => {
   });
 
   it("compares two dates like for like, and never counts a first recorded value as a gain", () => {
-    let { doc, asset: saver } = addAsset(freshDoc(), asset(), value("2026-01-01", 1_000_000), T0);
+    const first = addAsset(freshDoc(), asset(), value("2026-01-01", 1_000_000), T0);
+
+    let doc = first.doc;
+
+    const saver = first.asset;
     doc = recordValue(doc, saver.id, value("2026-03-31", 1_200_000), T0).doc;
     const loan = addDebt(doc, debt({ nickname: "SYNTHETIC loan", type: "personal-loan", terms: null }), value("2026-01-01", 500_000, "lender"), T0);
     doc = recordValue(loan.doc, loan.liability.id, value("2026-03-31", 400_000, "lender"), T0).doc;

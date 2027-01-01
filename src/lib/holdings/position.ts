@@ -399,7 +399,7 @@ export function positionAt(doc: WorkspaceDocument, asOf: LocalDate, context: Pos
           basis: "estimate",
           source: `Estimated from the balance on ${est.from.date} (${VALUATION_SOURCE_LABELS[est.from.source].toLowerCase()}), payments and rates`,
           verification: "Calculated estimate",
-          note: est.schedule.reanchors.length ? `Re-anchored on ${est.schedule.reanchors.at(-1)?.date} to a recorded balance.` : null,
+          note: null,
         };
       } else {
         found = { ...found, note: `${est.reason} Showing the balance on ${found.date}.` };

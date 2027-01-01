@@ -58,3 +58,9 @@ export function setKey(doc: WorkspaceDocument, ids: readonly Id<"transaction">[]
 
 /** The ID of the built-in category with `key`. */
 export const catId = (doc: WorkspaceDocument, key: string) => categoryByKey(doc, key).id;
+
+/** The value, or a failed test saying what was missing (instead of a non-null assertion). */
+export function must<T>(value: T | null | undefined, what = "value"): T {
+  if (value === null || value === undefined) throw new Error(`expected a ${what}`);
+  return value;
+}

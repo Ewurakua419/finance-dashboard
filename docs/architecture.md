@@ -233,6 +233,82 @@ Cover = accessible cash ÷ a month of essentials, to 1 decimal place. Cash is th
 ### D53. Data version 6
 Version 6 adds `Transaction.spendingType`, `recurring`, `spendingTypeRules`, `cashflow` settings (change threshold, accounts not available, reserves, own monthly amount) and the built-in category `debt-overpayment`. `migrateV5ToV6` adds any missing built-in categories, sets `spendingType` to null and adds the empty lists and default settings. Validation checks payee-key format, account references, overlapping series ("already in another regular payment"), duplicate payee tags, reserve amounts and notes (no account or phone numbers) and size limits. `workspace-v5.hfw` is now frozen and `workspace-v6.hfw` is the current fixture. Cash-flow CSV export (`CashFlow_YYYY-MM-DD.csv`) is formula-safe with account numbers masked, after the privacy warning.
 
+### D54. Holdings: one record per asset or debt (§9.1–9.2, Phase 7)
+`doc.assets` and `doc.liabilities` hold everything the owner owns or owes. Each has a type, its currency, owners, whether it counts in the household, open or closed status and dates. It may optionally link to one statement account (`accountId`). A statement account with no record still counts, because its balance comes from its statements. **Add details** (`holdingForAccount`) creates the record with the type mapped from the account type. An account can be linked to only one record. Assets carry access (can use now, notice, locked until a date, locked, not stated), an optional split by asset class, optional investment lines and optional savings rates. Debts carry an optional property link and optional loan terms. As the owner chose, investments default to an account value plus an asset-class split. Individual lines are optional: when entered, their total becomes the account's value on that date. A property records "no mortgage" only when the owner ticks it. A missing mortgage is never assumed.
+
+### D55. Valuations are observations; corrections keep the original
+Every value or balance is a dated `Valuation` with its source (you, the lender, the provider, a valuer, the workbook) and a note. Updating a value adds a new observation. Correcting one adds a new valuation that `corrects` the old one, so the original stays in the history marked "Corrected". `effectiveValuations` gives the values in use. A chain of corrections is followed to its end. Re-correcting with the same figures changes nothing.
+
+### D56. The position on any date (§9.3–9.4)
+`positionAt(doc, asOf, context)` values each holding on the date:
+- **Statement accounts.** The printed closing balance on that date, or the balance worked out from the statement rows. When neither is available, the latest known statement balance, marked as such.
+- **Other holdings.** The latest effective valuation on or before the date.
+- **Debts with terms.** An estimate from the amortisation engine, anchored on the latest observation (D58), and marked as an estimate.
+
+Each item says how it was verified and where the figure came from. It is marked "older than usual" past a per-group age (cash 45 days, pensions 400). A holding with no value is **missing**, never zero. It is left out of the totals and named in the exclusions, with the reason. A holding in another currency with no exchange rate is treated the same way. Net worth = recorded assets − recorded liabilities. It is labelled partial unless every holding has a value and a conversion. Property equity is value − the debts secured on it, with LTV. It reads "can't confirm" when a value is missing or no mortgage has been confirmed either way. `positionChange` compares two dates and gives the reason for the change. A first recorded value is reported separately; it is not a gain.
+
+### D57. Three cash measures and earmarks
+- **Accessible cash** is the "can use now" cash and savings holdings on the date.
+- **Set aside** comes from `doc.earmarks`. An earmark is dated, with a purpose, a kind, an optional account and an optional release date. Only earmarks active on the date count, so past positions use their own earmarks. One held in an account that isn't counted is not deducted.
+- **Uncommitted** = accessible − set aside. When more is set aside than is held, the result is a **shortfall** and is shown as such; it is never a negative uncommitted figure.
+
+As the owner chose, this is one earmark record. The Phase 6 cover reserves became earmarks in the v7 migration. Essential cover (D52) deducts the same earmarks. Earmarks never change net worth. Released or fulfilled earmarks keep their status date.
+
+### D58. Amortisation engine (§10.1–10.2)
+`schedule(debt, observations, options)` runs month by month from an anchor, which is the latest observation on or before the given date:
+- **Interest.** By default it is monthly (balance × rate ÷ 1200, rounded half away from zero). The daily method uses actual days ÷ 365.
+- **Repayment types.** Repayment loans use the recorded instalment, or else a standard annuity over the months left. Interest-only and mixed (an interest-only part) loans are supported.
+- **Loan changes.** Holidays, overpayments, fees paid or added, and instalment changes are dated events.
+- **Rates.** These are dated periods, each from a supplier or marked as the owner's assumption. When the rate for a month is not known, the schedule **stops** and says why, rather than guess.
+- **Payments seen in statements.** These come through the linked regular payment (`paymentSeriesId`, accepted from `instalmentSuggestions`; it is never inferred). Each period takes the payments dated within a 7-day grace window (`PAYMENT_GRACE_DAYS`), so a payment made on the 2nd still pays the 28th. Within the statements' coverage, a month with no payment is shown as such and flagged; it is not assumed to have been paid. After the coverage, payments are projections.
+- **Re-anchoring.** A later observation re-anchors the schedule, and the difference is explained.
+- **Rate changes.** When the rate changes and the instalment was recorded under the old rate, the payment is recalculated for the new rate and labelled as an estimate until the lender confirms it.
+- **Final payment.** The final computed payment clears the rounding pennies.
+
+The PRD R9-D fixture (£250k at 4%, £1,500 a month) is reproduced to the penny.
+
+### D59. Options and stress tests (§10.3–10.4)
+`compareOptions` puts the same money through five options: keep the current plan, pay extra each month, pay a lump sum, refinance or renew, and keep or invest the money instead. The investment return is the owner's assumption. Each result shows interest, fees, early repayment charges (above the yearly allowance while the charge applies), payoff date, balance and pot at the horizon, a comparable **net at the horizon**, and the cash buffer left today. An option that can't be worked out says why. `stressTest` adds a rate rise from the next rate change and, if the owner gives the figures, checks the budget with income lower by x% and extra costs added. A shortfall, or a payment that looks missed, shows the free-help signpost (MoneyHelper, StepChange, Citizens Advice). The app never advises on debt solutions.
+
+### D60. The valuation workbook (§9.5)
+**What's in it.** `exportWorkbook` writes an .xlsx whose formulas work in Excel 2016:
+- **Instructions:** the format "Household valuations v1", when it was made, the household id, and help generated from the column schema.
+- **Summary:** SUM, SUMIF, COUNTIF, INDEX/MATCH and the equity and LTV formulas, plus the app's own net position and the difference from it.
+- **Data sheets:** Assets, Liabilities, Valuation history, Interest rates and Money set aside.
+- **Mortgage schedule:** live interest and closing formulas next to the app's figures.
+- **Lists:** this sheet backs the drop-downs.
+
+Input cells are yellow. Worked-out cells are grey and italic, and they are never imported. Required headers end in " *". A blank value shows "MISSING – not counted". Foreign amounts use the app's conversion and show the basis. `blankTemplate` is the same layout with no rows.
+
+**Reading it back.** `parseWorkbook` finds header rows by name, so the owner can move columns. Labels and keys are both accepted for drop-down values. Dates can be Excel serials, ISO or DD/MM/YYYY. Each bad cell is reported by sheet, row and column. `previewImport` lists every row as new, changed, unchanged, needing a decision, or can't import. These rows need a decision:
+- a record changed in the app after the workbook was made;
+- a different value already on that date;
+- a name that clashes;
+- a duplicate earmark.
+
+These files are refused whole: one from another household, one of the wrong format, or one that isn't a workbook. `applyImport` applies only new and changed rows, as one undoable change with an audit entry. Re-importing an unchanged export changes nothing.
+
+### D61. XLSX reader security
+`xlsx-read.ts` is written for this app; no dependency was added. It reads only the parts it needs.
+- **Size limits:** 10 MB file, 40 MB per part, 80 MB inflated in total, and 2,000 zip entries. Inflation goes through the browser's `DecompressionStream`, capped as it runs, so a zip bomb stops at the cap.
+- **Refused files:** password-protected (encrypted) entries, ZIP64, and any compression other than stored or deflate.
+- **Integrity checks:** CRC-32 and sizes are checked.
+- **What is read:** only `xl/worksheets/*.xml` sheets, reached through the workbook relationships. Limits are 60,000 rows and 200 columns.
+- **Formulas:** never evaluated. A formula in an input cell is refused with its location, and grey worked-out columns are dropped.
+- **Writer safety:** the writer only writes formulas that pass a strict character allow-list. Text is always written as text, so an imported "=…" stays a string.
+
+### D62. Data version 7
+Version 7 adds `assets`, `liabilities`, `valuations` and `earmarks`. `migrateV6ToV7` turns each cover reserve into an active earmark ("Money set aside" when the reserve note was empty, from the date it was created) and removes `cashflow.reserves`. Validation is strict:
+- every reference must resolve (owner, account, property, payment series, corrected valuation);
+- a correction may not point to itself or loop;
+- two debts may not share one payment series;
+- account links must be unique, and currencies must match the linked account;
+- rate periods must be ordered and may not overlap; percentages must be exact decimal strings;
+- event, line and earmark limits apply;
+- notes may not contain six or more digits in a row.
+
+`workspace-v6.hfw` is now frozen, and `workspace-v7.hfw` (ISA with a split and a correction, a property with a mixed mortgage, rates, a holiday and a fee, and a fulfilled earmark) is the current fixture.
+
 ## Build pipeline
 
 `npm run build` runs:

@@ -159,6 +159,27 @@ Use invented files only: four monthly current-account statements in the statemen
 | 75 | With the network **off**, repeat 67–72 | Same results |
 | 76 | **Real files (owner only):** three or more months of real statements | Record only: whether the bridge explained the bank change, how many regular payments were detected and how many you had to correct |
 
+## Phase 7 checks: assets, debts, mortgages and the valuation workbook
+
+Use invented figures only (names starting "SYNTHETIC"). Record outcomes only.
+
+| # | Check | Expected |
+|---|---|---|
+| 77 | Open **Assets & debts** | Five tabs (`#position`, `#holdings`, `#set-aside`, `#mortgages`, `#workbook`); with nothing recorded, the position says so |
+| 78 | **Assets and debts** → **Add a property and mortgage**: £450,000 home, £200,000 mortgage with a monthly payment, payment day and end date | Both listed; **Position** shows net worth £250,000 and equity £250,000 with LTV 44.4% |
+| 79 | Add a current account worth £3,000, then **Update value** to £3,500 and **History** → **Correct** it to £3,400 | The latest value follows; the history keeps the original, marked "Corrected"; **Undo** restores £3,500 |
+| 80 | Leave an asset with no value | It shows **Missing**, is named under what's left out, and net worth is marked partial (never counted as zero) |
+| 81 | **Money set aside** → £5,000 for school fees | **Position** shows set aside £5,000 and a **shortfall** of £2,000 (not a negative figure); net worth is unchanged. **Release** it: uncommitted cash returns to £3,000 |
+| 82 | **Mortgages and loans** with no rate | The schedule stops and says a rate is needed; add 4.5% from two months ago: the schedule appears by year and month by month, future months marked estimates |
+| 83 | **Compare options** with £100 a month extra, a £10,000 lump sum, a 3.9% new rate and a 5% assumed return | Five rows with interest, charges, payoff date and net at the end; returns are labelled as your assumption |
+| 84 | **What if rates rise** +2 points with income and essentials entered | A sentence with the new payment; with a shortfall, the free-help signpost appears |
+| 85 | **Valuation workbook** → **Export my valuations**, open in **Excel 2016** (I-9) | Privacy warning first; yellow input cells and grey worked-out cells; Summary totals recalculate in Excel and match the app's net position (difference 0.00); drop-downs work; no full account numbers |
+| 86 | In Excel, change a value, add a row in Assets, save, then **Import** it | The preview lists each row as new, changed or unchanged before anything changes; **Import these changes** applies them; **Undo** reverses the whole import |
+| 87 | Import a workbook with a formula typed into a yellow cell, a password-protected workbook, and a renamed .txt file | Each is refused with the sheet, row and column, or the reason; nothing changes |
+| 88 | Open a workspace saved by the Phase 6 build that had money set aside on Essential cover | Opens; the reserves now appear under **Money set aside**; cover figures are unchanged |
+| 89 | With the network **off**, repeat 77–86 | Same results |
+| 90 | **Real figures (owner only):** your real pension, ISA and mortgage | Record only whether the mortgage estimate was within £10 of your lender's statement, and whether the workbook's Summary matched the app |
+
 ## Record the results
 
 | Item | Value |

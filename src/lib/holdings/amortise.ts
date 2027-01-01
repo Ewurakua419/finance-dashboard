@@ -208,6 +208,8 @@ export function schedule(debt: Liability, observations: readonly Valuation[], op
   let negative = false;
   let balanceDueAtEnd: number | null = null;
   let refinancedPayment: number | null = null;
+  // A recorded payment holds while the rate it was set for holds; after a rate change it is recalculated.
+  let recalculated = null as { key: string; payment: number } | null;
   const totals = { interest: 0, feesAdded: 0, feesPaid: 0, payments: 0, principal: 0, overpayments: 0 };
   const rates = (date: LocalDate): string | null => {
     if (options.rateFrom && date >= options.rateFrom.from) return options.rateFrom.annualRate;
@@ -247,11 +249,27 @@ export function schedule(debt: Liability, observations: readonly Valuation[], op
     // The scheduled (required) payment.
     const monthsLeft = end ? monthsBetween(p, end) + 1 : null;
     const changed = [...terms.events].filter((e) => e.kind === "instalment-change" && e.date <= p).at(-1);
+    const fixedPayment = changed?.amount ?? (terms.repayment !== "interest-only" ? terms.instalment : null);
+    const setOn = changed && changed.date > anchorObs.date ? changed.date : anchorObs.date;
+    const periodNow = rateOn(terms.ratePeriods, p);
+    const periodSet = rateOn(terms.ratePeriods, setOn);
+    const stressedNow = options.rateFrom && p >= options.rateFrom.from;
+    const rateMoved = stressedNow ? `stress:${options.rateFrom?.annualRate}` : periodNow && periodSet && periodNow.id !== periodSet.id && periodNow.annualRate !== periodSet.annualRate ? `period:${periodNow.id}` : null;
     let scheduled: number | null;
+    let recalcNote: string | null = null;
     if (options.refinance && p >= options.refinance.from) {
       // The new payment repays the balance on the switch date, including a fee added to it.
       if (refinancedPayment === null) refinancedPayment = monthsLeft ? annuityPayment(opening + feesAdded, rate, monthsLeft) : null;
       scheduled = refinancedPayment;
+    } else if (rateMoved && (fixedPayment !== null || (terms.repayment === "interest-only" && terms.instalment !== null)) && (terms.repayment === "interest-only" || monthsLeft)) {
+      // The recorded payment was for the earlier rate: recalculate it once for the new one.
+      if (recalculated?.key !== rateMoved) {
+        const io = terms.repayment === "interest-only" ? opening : terms.repayment === "mixed" ? Math.min(terms.interestOnlyPart ?? 0, opening) : 0;
+        const rest = opening - io;
+        recalculated = { key: rateMoved, payment: round((io * r) / 1200) + (rest > 0 && monthsLeft ? annuityPayment(rest, rate, monthsLeft) : 0) };
+        recalcNote = "Payment recalculated for the new rate (an estimate until your lender confirms it)";
+      }
+      scheduled = recalculated.payment;
     } else if (changed?.amount) scheduled = changed.amount;
     else if (terms.instalment !== null && terms.repayment !== "interest-only") scheduled = terms.instalment;
     else if (terms.repayment === "interest-only") scheduled = terms.instalment ?? interest;
@@ -261,7 +279,7 @@ export function schedule(debt: Liability, observations: readonly Valuation[], op
     } else if (monthsLeft) scheduled = annuityPayment(opening, rate, monthsLeft);
     else scheduled = null;
     // The last calculated payment of a repayment loan clears the pennies left by rounding.
-    const computed = (options.refinance !== null && options.refinance !== undefined && p >= options.refinance.from) || (!changed?.amount && terms.instalment === null);
+    const computed = (options.refinance !== null && options.refinance !== undefined && p >= options.refinance.from) || recalculated !== null || (!changed?.amount && terms.instalment === null);
     if (scheduled !== null && computed && monthsLeft === 1 && terms.repayment === "repayment") scheduled = opening + interest + feesAdded;
     if (scheduled === null) {
       stoppedReason = "Enter the monthly payment or the date the loan ends, so the schedule can be calculated.";
@@ -317,7 +335,7 @@ export function schedule(debt: Liability, observations: readonly Valuation[], op
     const requiredPrincipal = payment - interest;
     if (requiredPrincipal < 0 && !holiday) negative = true;
     // Interest-only part due at the end.
-    let rowNote = note;
+    let rowNote = [recalcNote, note].filter(Boolean).join(". ") || null;
     if (end && p >= end && closing > 0) {
       balanceDueAtEnd = closing;
       rowNote = `${terms.repayment === "repayment" ? "Still owed at the end of the term" : "Interest-only balance due at the end of the term"}`;

@@ -17,6 +17,7 @@ import {
 import { ATTENTION_TEXT, budgetsVsActual, givingReport, needsAttention as rowsNeedingAttention, spendingByCategory } from "@/lib/categories";
 import type { WorkspaceDocument } from "@/lib/workspace/schema";
 import { dataRange, monthlyReport } from "@/lib/cashflow";
+import { positionAt, positionContext } from "@/lib/holdings";
 import { fmt, useFlow } from "@/components/cashflow/common";
 import { MonthlyCards } from "@/components/cashflow/UseOfIncomeTab";
 import { useSession, useSessionController } from "@/components/session/SessionProvider";
@@ -361,6 +362,35 @@ function CashflowCard({ doc }: { doc: WorkspaceDocument }) {
   );
 }
 
+/** §9.3 headline position today: net worth and the three cash measures; details on the Assets & debts page. */
+function PositionCard({ doc }: { doc: WorkspaceDocument }) {
+  const p = useMemo(() => {
+    const today = localToday();
+    return positionAt(doc, today, positionContext(doc, today));
+  }, [doc]);
+  if (doc.accounts.length + doc.assets.length + doc.liabilities.length === 0) return null;
+  const c = p.currency;
+  return (
+    <section className="card" aria-labelledby="position-overview-heading" data-testid="overview-position">
+      <h2 id="position-overview-heading">Net worth and cash today</h2>
+      <div className="totals-grid">
+        <Tile testId="overview-net-worth" label="Net worth" value={formatMinor(p.netWorth, c)} note={p.complete ? "Everything recorded has a value" : `Partial: ${plural(p.exclusions.length, "item")} left out`} />
+        <Tile testId="overview-accessible" label="Accessible cash" value={formatMinor(p.cash.accessible, c)} note={p.cash.missing.length > 0 ? `${plural(p.cash.missing.length, "account")} without a balance` : undefined} />
+        <Tile testId="overview-set-aside" label="Set aside" value={formatMinor(p.cash.setAside, c)} />
+        {p.cash.shortfall !== null ? (
+          <Tile testId="overview-shortfall" label="Shortfall" value={formatMinor(p.cash.shortfall, c)} note="More is set aside than is held" />
+        ) : (
+          <Tile testId="overview-uncommitted" label="Uncommitted cash" value={formatMinor(p.cash.uncommitted ?? 0, c)} />
+        )}
+      </div>
+      <p>
+        <Link href="/holdings/">Assets, debts and net position</Link> · <Link href="/holdings/#set-aside">Money set aside</Link> ·{" "}
+        <Link href="/holdings/#mortgages">Mortgages and loans</Link>
+      </p>
+    </section>
+  );
+}
+
 export function OverviewContent() {
   const session = useSession();
 
@@ -384,6 +414,7 @@ export function OverviewContent() {
       {session.kind === "open" && <RecordsCard doc={session.document} />}
       {session.kind === "open" && <MoneyCard doc={session.document} />}
       {session.kind === "open" && <CashflowCard doc={session.document} />}
+      {session.kind === "open" && <PositionCard doc={session.document} />}
     </>
   );
 }

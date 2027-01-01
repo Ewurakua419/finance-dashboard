@@ -5,6 +5,7 @@ const NAV_ITEMS = [
   { href: "/accounts/", label: "Statements & accounts" },
   { href: "/transactions/", label: "Income & spending" },
   { href: "/cashflow/", label: "Cash flow" },
+  { href: "/holdings/", label: "Assets & debts" },
   { href: "/reconciliation/", label: "Reconciliation" },
   { href: "/security/", label: "Security, privacy and release information" },
 ] as const;

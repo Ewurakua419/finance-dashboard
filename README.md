@@ -7,7 +7,7 @@ A private, offline household financial planning app for Windows 11. It is built 
 - **Starts empty.** No sample accounts, transactions or balances are included.
 - **Nothing to install for the owner.** It's a self-contained Windows app using the WebView2 engine built into Windows 11.
 
-> **Status: TEST BUILD, Phase 6 (cash flow).** Use made-up data only. Security release gates have not been run on Windows 11 yet. PDF and CSV statements import, are reconciled and matched so nothing is counted twice, and every transaction gets a category on this device. The **Cash flow** page shows what income was used for (spending, debt, saving, investing, cash left), how that differs from the bank balance, regular payments you confirm, normal and one-off spending, and how many months your cash would cover essentials. Goals and holdings come next. See `docs/phase-6-report.md`.
+> **Status: TEST BUILD, Phase 7 (assets, debts and mortgages).** Use made-up data only. Security release gates have not been run on Windows 11 yet. PDF and CSV statements import, are reconciled and matched so nothing is counted twice, every transaction gets a category, and the **Cash flow** page explains where income went. The **Assets & debts** page shows what you own and owe on any date, net worth, accessible, set-aside and uncommitted cash, property equity, mortgage schedules with option comparisons and stress tests, and an Excel valuation workbook you can export and import back. Goals and scenarios come next. See `docs/phase-7-report.md`.
 
 ## For developers
 
@@ -48,6 +48,8 @@ Build evidence is written to `artifacts/`: `build-manifest.json`, `SHA256SUMS` a
 - `docs/phase-3-report.md`: PDF statements, scanned pages and card summaries: what it delivers, the evidence, and the limits
 - `docs/phase-4-report.md`: reconciliation, matching between accounts and the reconciliation report: what it delivers, the evidence, and the limits
 - `docs/phase-5-report.md`: categories, rules, splits, giving and support, needs attention and monthly amounts: what it delivers, the evidence, and the limits
+- `docs/phase-6-report.md`: cash flow, regular payments, spending patterns and essential cover: what it delivers, the evidence, and the limits
+- `docs/phase-7-report.md`: assets, debts, net position, mortgages and the valuation workbook: what it delivers, the evidence, and the limits
 
 ## Rules for contributors
 

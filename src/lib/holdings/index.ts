@@ -8,3 +8,4 @@ export * from "./amortise";
 export * from "./position";
 export * from "./context";
 export * from "./options";
+export * from "./workbook";

@@ -137,7 +137,7 @@ export async function readZipText(bytes: Uint8Array, names: readonly string[]): 
 
 export type ReadCell =
   | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "number"; readonly value: number; readonly raw: string; readonly date: boolean }
+  | { readonly kind: "number"; readonly value: number; readonly raw: string; readonly date: boolean; readonly percent: boolean }
   | { readonly kind: "bool"; readonly value: boolean }
   | { readonly kind: "error"; readonly text: string }
   /** A formula: never evaluated; `cached` is the value the spreadsheet last showed, as text. */
@@ -183,10 +183,16 @@ export function columnIndex(ref: string): number {
   return n - 1;
 }
 
-// Built-in date formats (14–22, 45–47) and any custom format with d/m/y and no time-only codes.
-function dateStyles(stylesXml: string | undefined): Set<number> {
+interface NumberStyles {
+  readonly dates: ReadonlySet<number>;
+  readonly percents: ReadonlySet<number>;
+}
+
+// Built-in date formats (14–17, 22) and custom formats with d or y; percent formats (9, 10, or a custom one with %).
+function numberStyles(stylesXml: string | undefined): NumberStyles {
   const out = new Set<number>();
-  if (!stylesXml) return out;
+  const percents = new Set<number>();
+  if (!stylesXml) return { dates: out, percents };
   const custom = new Map<number, string>();
   for (const m of stylesXml.matchAll(/<numFmt\s([^>]*)\/?>/g)) {
     const id = Number(attr(m[1] as string, "numFmtId"));
@@ -199,12 +205,13 @@ function dateStyles(stylesXml: string | undefined): Set<number> {
     const id = Number(attr(m[1] as string, "numFmtId") ?? 0);
     const code = (custom.get(id) ?? "").replace(/"[^"]*"|\[[^\]]*\]|\\./g, "");
     if ((id >= 14 && id <= 17) || id === 22 || (custom.has(id) && /[dy]/i.test(code))) out.add(i);
+    else if (id === 9 || id === 10 || (custom.has(id) && code.includes("%"))) percents.add(i);
     i++;
   }
-  return out;
+  return { dates: out, percents };
 }
 
-function parseSheet(name: string, xml: string, shared: readonly string[], dates: ReadonlySet<number>): ReadSheet {
+function parseSheet(name: string, xml: string, shared: readonly string[], styles: NumberStyles): ReadSheet {
   const rows = new Map<number, Map<number, ReadCell>>();
   const data = /<sheetData\s*\/>|<sheetData[^>]*>([\s\S]*?)<\/sheetData>/.exec(xml)?.[1] ?? "";
   let implicitRow = 0;
@@ -244,7 +251,7 @@ function parseSheet(name: string, xml: string, shared: readonly string[], dates:
         cell = { kind: "error", text: xmlUnescape(v ?? "") };
       } else if (v !== undefined && v.trim() !== "") {
         const value = Number(v);
-        if (Number.isFinite(value)) cell = { kind: "number", value, raw: v.trim(), date: dates.has(style) };
+        if (Number.isFinite(value)) cell = { kind: "number", value, raw: v.trim(), date: styles.dates.has(style), percent: styles.percents.has(style) };
       }
       if (cell && !(cell.kind === "text" && cell.text === "")) cells.set(col, cell);
     }
@@ -274,9 +281,9 @@ export async function readXlsx(bytes: Uint8Array): Promise<ReadSheet[]> {
   }
   const shared: string[] = [];
   for (const m of (head.get("xl/sharedStrings.xml") ?? "").matchAll(/<si>([\s\S]*?)<\/si>|<si\/>/g)) shared.push(runsText(m[1] ?? ""));
-  const dates = dateStyles(head.get("xl/styles.xml"));
+  const styles = numberStyles(head.get("xl/styles.xml"));
   const parts = await readZipText(bytes, sheets.map((s) => s.path));
-  return sheets.map((s) => parseSheet(s.name, parts.get(s.path) ?? "", shared, dates));
+  return sheets.map((s) => parseSheet(s.name, parts.get(s.path) ?? "", shared, styles));
 }
 
 /** A spreadsheet date serial (1900 system) as a calendar date, or null. */
