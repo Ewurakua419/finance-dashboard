@@ -34,6 +34,7 @@ import type { SessionSnapshot } from "@/lib/session/controller";
 import type { Link as MatchLink, PdfLayout, WorkspaceDocument } from "@/lib/workspace/schema";
 import Link from "next/link";
 import { confirmMatches, reconcileStatements } from "@/lib/reconcile";
+import { SecretInput } from "@/components/session/SecretInput";
 import { linkKindLabel } from "@/components/reconciliation/shared";
 import { useSessionController } from "@/components/session/SessionProvider";
 import { downloadText, formatDate, plural } from "@/components/common/format";
@@ -105,7 +106,7 @@ function PasswordForm({ item, disabled, onOpen }: { item: Staged; disabled: bool
     <form className="password-row" onSubmit={(e) => void submit(e)}>
       <div>
         <label htmlFor={id}>Statement password for {item.fileName}</label>
-        <input id={id} type="password" autoComplete="off" value={password} onChange={(e) => setPassword(e.target.value)} disabled={disabled} data-testid="pdf-password" />
+        <SecretInput id={id} value={password} onChange={(e) => setPassword(e.target.value)} disabled={disabled} data-testid="pdf-password" />
       </div>
       <button type="submit" className="button" disabled={disabled || password === ""} data-testid="pdf-password-open">
         Open
@@ -510,7 +511,7 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
             </button>
           </div>
           <div className="table-wrap">
-            <table className="table" data-testid="statement-table">
+            <table className="table table-compact" data-testid="statement-table">
               <thead>
                 <tr>
                   <th scope="col"><span className="visually-hidden">Select</span></th>
@@ -547,10 +548,10 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
                       {(checks.rows - checks.hiddenDuplicates).toLocaleString("en-GB")}
                       {checks.hiddenDuplicates > 0 && <div className="field-note">{plural(checks.hiddenDuplicates, "row")} already recorded</div>}
                     </td>
-                    <td>
+                    <td className="cell-status">
                       <span className={`badge badge-${status}`}>{STATEMENT_STATUS_LABELS[status]}</span>
                     </td>
-                    <td className="cell-wrap" data-testid="statement-comments">
+                    <td className="cell-wrap cell-comments" data-testid="statement-comments">
                       <ul className="comments-list">
                         {comments.map((c) => (
                           <li key={c}>{c}</li>

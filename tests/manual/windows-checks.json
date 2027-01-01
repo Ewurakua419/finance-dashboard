@@ -22,6 +22,10 @@
    {
     "file": "tests/e2e/workspace.spec.ts",
     "test": "warns before closing"
+   },
+   {
+    "file": "tests/e2e/app-shell.spec.ts",
+    "test": "asks before the window closes"
    }
   ],
   "5": [
@@ -691,6 +695,12 @@
     "file": "tests/unit/announced-tax-year.test.ts",
     "test": "import as they are, marked as not final"
    }
+  ],
+  "15": [
+   {
+    "file": "tests/e2e/first-windows-run.spec.ts",
+    "test": "browsers see no password box"
+   }
   ]
  },
  "byHand": [
@@ -710,7 +720,7 @@
    "steps": [
     "Choose New workspace. Use any name and the passphrase orbit lantern pebble quartz.",
     "Choose Save workspace, and save it in Documents.",
-    "Change the household name, then choose Save workspace again."
+    "Change the household name, choose Change name, then choose Save workspace again."
    ],
    "expect": "The first save opens the normal Windows Save window. The second saves straight away, with no window. Both say \"Saved at\" and the time. If the Windows app downloads a file instead, choose Fail and say so in the note.",
    "ownerOnly": false
@@ -729,10 +739,10 @@
     6
    ],
    "steps": [
-    "Change the household name once more, then close the window without saving.",
+    "Type a different household name and choose Change name, then close the window without saving.",
     "Open the app again and choose Open workspace. Pick your file and type a wrong passphrase first, then the right one."
    ],
-   "expect": "You are warned before closing with unsaved changes (if the Windows app closes without a warning, choose Fail). The wrong passphrase is refused and the right one opens it.",
+   "expect": "You are asked before it closes. Choose to stay once, then close it. The wrong passphrase is refused and the right one opens it.",
    "ownerOnly": false
   },
   {
@@ -747,7 +757,7 @@
    ],
    "steps": [
     "With your file open in the app, copy sample-household.hfw over it in File Explorer, using the same name.",
-    "Change the household name in the app, then choose Save workspace.",
+    "Change the household name in the app, choose Change name, then choose Save workspace.",
     "Save to a new file. In File Explorer, open Properties for that new file and tick Read-only. Change the name again and save."
    ],
    "expect": "The first save is refused because the file changed outside the app. The second fails with a clear reason. Neither says Saved.",
@@ -764,7 +774,7 @@
     15
    ],
    "steps": [
-    "Think back over the steps so far."
+    "Think back over the steps so far, including moving between pages and closing the window."
    ],
    "expect": "The browser never offered to save your passphrase.",
    "ownerOnly": false
@@ -821,7 +831,7 @@
    ],
    "covers": [],
    "steps": [
-    "Run the installer from the folder shown when the app was built.",
+    "Choose Open the installer folder and run the file in it.",
     "Open the app from the Start menu, then uninstall it in Settings, Apps."
    ],
    "expect": "It installs without an administrator password and without downloading anything. It opens empty with the \"Test build\" notice. It uninstalls cleanly.",
@@ -876,7 +886,7 @@
     51
    ],
    "steps": [
-    "In Reconciliation, export the PDF report and open it in Edge."
+    "With sample-household.hfw open, go to Reconciliation. Next to \"Export what is shown\", choose PDF, and open the file in Edge."
    ],
    "expect": "It is readable, with page numbers and no full account numbers.",
    "ownerOnly": false

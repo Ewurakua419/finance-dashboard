@@ -10,6 +10,9 @@ const args = process.argv.slice(2);
 const portIndex = args.indexOf("--port");
 const port = portIndex >= 0 ? Number(args[portIndex + 1]) : 4173;
 const root = resolve(process.cwd(), "out");
+// --app-shell answers the way the Windows app does (Tauri 2.13, get_asset): a
+// missing file quietly becomes the Overview page instead of "not found".
+const appShell = args.includes("--app-shell");
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -53,6 +56,11 @@ const server = createServer(async (req, res) => {
       body = await readFile(file);
       type = MIME[extname(file)] ?? "application/octet-stream";
     } catch {
+      if (appShell) {
+        const path = (req.url ?? "/").split("?")[0] ?? "/";
+        res.writeHead(200, { "Content-Type": MIME[extname(path)] ?? "text/html" }).end(await readFile(join(root, "index.html")));
+        return;
+      }
       // Behave like a normal static host: serve the exported 404 page.
       body = await readFile(join(root, "404.html"));
       status = 404;

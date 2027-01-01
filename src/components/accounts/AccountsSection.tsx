@@ -269,7 +269,7 @@ export function AccountsSection({ session }: { session: OpenSnapshot }) {
                     </td>
                     <td>{c.statements}</td>
                     <td>{c.transactions.toLocaleString("en-GB")}</td>
-                    <td className="cell-wrap" data-testid="account-comments">
+                    <td className="cell-wrap cell-comments" data-testid="account-comments">
                       <ul className="comments-list">
                         {(coverage.get(a.id)?.comments ?? []).map((line) =>
                           line.endsWith("View details") ? (

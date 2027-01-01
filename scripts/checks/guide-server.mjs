@@ -19,6 +19,7 @@ const detached = (command, args) => {
   child.on("error", () => {});
   child.unref();
 };
+const INSTALLER = join(ROOT, "src-tauri", "target", "release", "bundle", "nsis");
 const exe = () => join(ROOT, "src-tauri", "target", "release", "household-finance.exe");
 
 /** Fixed actions only: nothing from the page is ever put into a command. */
@@ -27,12 +28,12 @@ const OPEN = {
   chrome: () => (win ? detached("cmd", ["/c", "start", "", "chrome", APP]) : detached("open", ["-a", "Google Chrome", APP])),
   app: () => existsSync(exe()) && detached(exe(), []),
   files: () => detached(win ? "explorer" : "open", [CHECK_FILES]),
-  installer: () => detached(win ? "explorer" : "open", [join(ROOT, "src-tauri", "target", "release", "bundle", "nsis")]),
+  installer: () => detached(win ? "explorer" : "open", [INSTALLER]),
   results: () => detached(win ? "explorer" : "open", [join(ROOT, "check-results")]),
 };
 
 export function guideServer(state, { token = randomBytes(24).toString("hex"), open = OPEN } = {}) {
-  const view = () => ({ steps: LIST.byHand, places: PLACES, answers: state.byHand, appBuilt: existsSync(exe()), automatic: Object.values(state.automatic).map(({ title, ok, detail }) => ({ title, ok, detail })), report: report(state) });
+  const view = () => ({ steps: LIST.byHand, places: PLACES, answers: state.byHand, appBuilt: existsSync(exe()), installerBuilt: existsSync(INSTALLER), automatic: Object.values(state.automatic).map(({ title, ok, detail }) => ({ title, ok, detail })), report: report(state) });
   const steps = new Map(LIST.byHand.flatMap((s) => s.places.map((p) => [`${s.id}:${p}`, s])));
   return createServer((req, res) => {
     const send = (status, type, body) =>

@@ -76,6 +76,11 @@ for await (const file of walk(OUT)) {
     failures.push({ file: name, issue: "unexpected file (sync-service duplicate?): delete out/ and rebuild" });
     continue;
   }
+  // A Windows build needs scripts/segment-files.mjs, or the menu stops working.
+  if (/(^|[\\/])__next\.[^\\/]*[\\/]/.test(name)) {
+    failures.push({ file: name, issue: "page file the app can't find: run scripts/segment-files.mjs" });
+    continue;
+  }
   if (name.endsWith(".map")) {
     failures.push({ file: name, issue: "source map shipped in build" });
     continue;

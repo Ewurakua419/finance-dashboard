@@ -32,7 +32,7 @@ async function start(page: Page) {
   await page.evaluate((b64) => window.__fsa.files.set("household.hfw", { bytes: Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)), lastModified: 1 }), bytes);
   await page.getByTestId("open-workspace").click();
   const dialog = page.getByTestId("open-workspace-dialog");
-  await dialog.locator('input[type="password"]').fill(PASS);
+  await dialog.locator('input[data-secret]').fill(PASS);
   await dialog.getByRole("button", { name: "Unlock" }).click();
   await expect(dialog).toBeHidden({ timeout: 30_000 });
   await expect(page.getByTestId("overview-take-home")).toContainText("£");

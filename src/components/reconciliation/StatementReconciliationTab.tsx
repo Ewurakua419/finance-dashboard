@@ -49,7 +49,11 @@ export function StatementReconciliationTab({ session }: { session: OpenSnapshot 
   const controller = useSessionController();
   const doc = session.document;
   const all = useMemo(() => reconcileStatements(doc), [doc]);
-  const [filter, setFilter] = useState<ReconciliationFilter>(DEFAULT_RECONCILIATION_FILTER);
+  const [filter, setFilter] = useState<ReconciliationFilter>(() => ({
+    ...DEFAULT_RECONCILIATION_FILTER,
+    // With nothing to look into, show every statement, so the page isn't empty and the reports can be exported.
+    scope: filterReconciliations(all, DEFAULT_RECONCILIATION_FILTER).length === 0 ? "all" : DEFAULT_RECONCILIATION_FILTER.scope,
+  }));
   const [open, setOpen] = useState<Set<string>>(new Set());
   const [message, setMessage] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -180,7 +184,7 @@ export function StatementReconciliationTab({ session }: { session: OpenSnapshot 
         </label>
       </div>
       <div className="toolbar" aria-label="Export">
-        <span className="field-note">Export what is shown:</span>
+        <span className="field-note">{shown.length === 0 ? "No statements are shown, so there is nothing to export. Change what is shown above." : "Export what is shown:"}</span>
         <button type="button" className="button button-secondary" disabled={shown.length === 0} onClick={() => exportAs("xlsx")} data-testid="export-xlsx">Excel (XLSX)</button>
         <button type="button" className="button button-secondary" disabled={shown.length === 0} onClick={() => exportAs("pdf")} data-testid="export-pdf">PDF</button>
         <button type="button" className="button button-secondary" disabled={shown.length === 0} onClick={() => exportAs("csv")} data-testid="export-csv">CSV (evidence)</button>
@@ -196,7 +200,7 @@ export function StatementReconciliationTab({ session }: { session: OpenSnapshot 
         </p>
       ) : (
         <div className="table-wrap">
-          <table className="table" data-testid="reconciliation-table">
+          <table className="table table-compact table-fit" data-testid="reconciliation-table">
             <thead>
               <tr>
                 <th scope="col">Account and file</th>
@@ -220,10 +224,10 @@ export function StatementReconciliationTab({ session }: { session: OpenSnapshot 
                         <div className="field-note">{r.statement.fileName}</div>
                       </td>
                       <td>{r.period.from ? formatDate(r.period.from) : "?"} to {r.period.to ? formatDate(r.period.to) : "?"}</td>
-                      <td><span className={`badge badge-${r.status}`}>{RECONCILIATION_STATUS_LABELS[r.status]}</span></td>
+                      <td className="cell-status"><span className={`badge badge-${r.status}`}>{RECONCILIATION_STATUS_LABELS[r.status]}</span></td>
                       <td>{directionCell(r)}</td>
                       <td>{r.closing.text}</td>
-                      <td>
+                      <td className="cell-wrap cell-comments">
                         <ul className="comments-list">{r.comments.map((c) => <li key={c}>{c}</li>)}</ul>
                       </td>
                       <td>

@@ -32,6 +32,7 @@ function progress() {
 function place(step, where) {
   const key = `${step.id}:${where}`;
   const name = state.places[where];
+  const ready = where !== "app" || (step.id === "install" ? state.installerBuilt : state.appBuilt);
   const note = el("textarea", { rows: 2, maxLength: 500, value: state.answers[key]?.note ?? "" });
   const buttons = Object.entries(RESULTS).map(([value, label]) => {
     const b = el("button", { type: "button", textContent: label });
@@ -51,11 +52,11 @@ function place(step, where) {
   const open = el("button", { type: "button", textContent: `Open in ${name}` });
   if (where === "app") {
     open.textContent = step.id === "install" ? "Open the installer folder" : "Open the Windows app";
-    open.disabled = !state.appBuilt;
+    open.disabled = !ready;
   }
   open.addEventListener("click", () => post("/open", { what: step.id === "install" ? "installer" : where }));
   const box = el("div", { className: "place" }, el("h3", { textContent: name }), el("div", { className: "actions" }, open, ...buttons), el("label", {}, "What happened, if it didn't pass", note));
-  if (where === "app" && !state.appBuilt) box.append(el("p", { className: "note", textContent: "Not built yet. Close the black window, double-click BUILD-WINDOWS-APP.cmd, then RUN-CHECKS.cmd." }));
+  if (!ready) box.append(el("p", { className: "note", textContent: "Not built yet, so this can't be checked. Close the black window, double-click BUILD-WINDOWS-APP.cmd, then RUN-CHECKS.cmd." }));
   paint();
   return box;
 }

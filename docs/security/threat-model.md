@@ -249,6 +249,8 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | The app contacts the network | Every browser test blocks and reports requests off the computer (D85) | ✅ tested (all browser tests) |
 | Another website uses the guided checks page to open programs or change answers | 127.0.0.1 only; Host, Origin and one-time code checked; a fixed list of things to open; strict CSP (D86) | ✅ tested (`guide-server.test.ts`) |
 | The results file reveals the tester | User folder, user name and computer name are removed; the page asks for no figures or names | ✅ tested for the folder; the tester's own notes can't be checked |
+| The browser keeps a copy of the passphrase | No password boxes, so Edge and Chrome have nothing to offer to save; form memory and spelling services are off for that box (D90) | ✅ tested (`first-windows-run.spec.ts`); to be confirmed by hand on Windows |
+| Unsaved work lost when the Windows app closes | The shell asks the page first, without giving it any native access (D89) | ✅ tested (`app-shell.spec.ts`) and in the real shell on a Mac; to be confirmed on Windows |
 | A zip carries private files to another computer | The zip holds only files git would track, and stops if it finds a workspace outside the test fixtures | ✅ stated rule; the contents were looked at |
 
 ## 4. Residual risks explained to the owner

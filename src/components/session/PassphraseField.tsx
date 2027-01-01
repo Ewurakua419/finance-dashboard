@@ -1,10 +1,11 @@
 "use client";
 
 import { useId } from "react";
+import { SecretInput } from "./SecretInput";
 
 /**
- * Passphrase input. Browser autofill and saving are discouraged
- * (autocomplete="off"): the passphrase must live only in the owner's memory.
+ * Passphrase input. Browsers don't fill it in or offer to save it
+ * (SecretInput): the passphrase must live only in the owner's memory.
  */
 export function PassphraseField({
   label,
@@ -27,15 +28,11 @@ export function PassphraseField({
   return (
     <div className="field">
       <label htmlFor={id}>{label}</label>
-      <input
+      <SecretInput
         id={id}
-        type={visible ? "text" : "password"}
+        visible={visible}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        autoComplete="off"
-        autoCapitalize="off"
-        autoCorrect="off"
-        spellCheck={false}
         autoFocus={autoFocus}
         aria-describedby={note ? `${id}-note` : undefined}
         data-testid={testId}

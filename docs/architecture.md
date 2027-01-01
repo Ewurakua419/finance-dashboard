@@ -482,12 +482,24 @@ The guided page is a small local server, used only for checking and never part o
 ### D87. Generated folders stay out of iCloud
 `node_modules`, `.next`, `out` and `public/vendor` are links to `.nosync` folders when the project is in iCloud Drive, because synced copies ("pdfjs 2") broke the build. `next.config.ts` follows the link for `out` only when it is one, so Windows and other folders are unaffected.
 
+### D88. Page files have the same names on every system
+On Windows, Next.js 16.5.3 writes `__next.accounts\__PAGE__.txt` where the app asks for `__next.accounts.__PAGE__.txt`. Browsers recovered with errors; the Windows app's menu did nothing, because Tauri answers a missing file with `index.html`. `scripts/segment-files.mjs` renames them after every build, and the offline check fails if any are left. Look at this again when Next.js is upgraded.
+
+`tests/e2e/app-shell.spec.ts` runs the app on a server that answers as Tauri does (`serve-out.mjs --app-shell`), so this kind of fault shows up without Windows.
+
+### D89. The Windows app asks before closing
+WebView2 doesn't run `beforeunload` when its window closes. The shell runs one fixed line of script in the page and closes unless the answer is `false`. It still has no commands, no plugins and no permissions. The same check covers browsers, and now includes text typed in a form but not added yet.
+
+### D90. Passphrases are text boxes drawn as dots
+Edge and Chrome offer to save anything in a password box, even with `autocomplete="off"`. `SecretInput` uses a text box with `-webkit-text-security`, and refuses copying while hidden. Without that CSS it falls back to a password box. A screen reader may read the letters aloud as they are typed, which a password box would not do.
+
 ## Build pipeline
 
 `npm run build` runs:
 
 0. `scripts/vendor-assets.mjs`: copy pdf.js and the text-recognition engine into `public/vendor/` (D24)
 1. `next build`: static export to `out/`, telemetry disabled
+1a. `scripts/segment-files.mjs`: the same page file names on every system (D88)
 2. `scripts/apply-csp.mjs`: per-page CSP; fails on inline styles or handlers
 3. `scripts/check-offline.mjs`: fails on any non-inert URL, off-origin attribute or source map; writes `artifacts/offline-check.json`
 4. `scripts/fingerprint.mjs`: SHA-256 of every file plus an overall fingerprint, written to `artifacts/build-manifest.json` and `artifacts/SHA256SUMS`

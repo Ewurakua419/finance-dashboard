@@ -1,6 +1,6 @@
 # Phase 10 report: pay, tax, retirement and one-click Windows checks
 
-**Status:** test build, made-up data only. Claude doesn't commit; the owner reviews and commits. **Nothing has been run on Windows yet.**
+**Status:** test build, made-up data only. Claude doesn't commit; the owner reviews and commits. Run once on Windows 10; the problems found are fixed and need a second run.
 **Date:** 01/01/2027
 **Scope (as you chose):**
 - Take-home pay, pension choices and retirement together, all usable in scenarios.
@@ -34,10 +34,10 @@ How to use them is at the top of [Windows validation](windows-validation.md).
 | Check | Result |
 |---|---|
 | Type check and lint | PASS |
-| Unit tests | 1,540 passed, 4 skipped (opt-in file writers), in the main run and in each of 4 time zones |
+| Unit tests | 1,542 passed, 4 skipped (opt-in file writers), in the main run and in each of 4 time zones |
 | Coverage (`src/lib`) | 97.54% statements, 90.52% branches, 98.19% functions, 99.2% lines (thresholds 95/90/95/95). Lowest here: retirement branches, 87.45% |
-| Browser tests against the build | 99 passed in Chromium. Each fails if the app tries to reach the internet, except the security-policy tests, which try on purpose |
-| Reproducible build | Two builds, same fingerprint `52797da83aa1c98b65b1aa1f94856e22960acf6fcff3a54236b5f6b8f4757a33` (286 files) |
+| Browser tests against the build | 105 passed in Chromium, 6 of them new after the first Windows run. Each fails if the app tries to reach the internet, except the security-policy tests, which try on purpose |
+| Reproducible build | Two builds, same fingerprint `7b4bb4c8f7f7c74fae0ff21d0c980d53f9066f310778bb3e5eeae6311850d6f2` (286 files) |
 | Offline check | Passed: 95 files scanned, no remote resources |
 | `npm audit` | 0 findings. No new dependencies |
 | Chart colours | Cash, investments and pensions pass the colour-blind separation check. Two are below 3:1 contrast on white, so the same figures are in the table below the chart |
@@ -61,9 +61,25 @@ The fingerprint depends on the folder the project is in, so the one on Windows w
 2. **The retirement table was cramped,** and didn't say when only one person was still working.
 3. **Check 42 was worded wrongly.** The app is right: an account's own number is never taken over by another account.
 
+## The first Windows run (01/01/2027)
+
+Windows 10 (build 19045) with Edge 158 and Chrome 159. 7 of 9 automatic checks passed. By hand, 12 passed, 6 failed, 3 were skipped and 2 weren't done.
+
+| What you saw | Cause | Fix |
+|---|---|---|
+| The Windows app's menu did nothing. 8 tests failed in Edge and 7 in Chrome | On Windows, the build tool gave 10 page files the wrong names | Renamed after every build. Proved on a copy of your own Windows build |
+| No warning on closing | The Windows app was never told its window was closing. In a browser, text typed but not added yet didn't count as a change | Both now ask first |
+| The browser offered to save the passphrase | Browsers do that for any password box | The box is no longer one they recognise |
+| The PDF report was greyed out | The page showed only statements needing attention, and there were none | It now shows every statement when none needs attention |
+| The comments column was too thin | A long status label took the width | The label wraps; both tables fit a 1280-pixel window |
+| The installer wasn't made | The download of a small tool was cut off | It now tries three times and says if it didn't work |
+| A second run overwrote results and failed | Two check windows were open at once | The second one now stops and says so |
+
+The installer step was marked Pass, but no installer existed yet, so it needs doing again.
+
 ## Limitations
 
-- **Windows:** the two double-click files, and Edge and Chrome themselves, are untested until you run them.
+- **Windows:** the fixes above are tested on a Mac only until you run the checks again. The plan also asks for Windows 11, and this computer has Windows 10.
 - **Not worked out:** tax on savings interest, dividends and gains, Marriage Allowance, the High Income Child Benefit Charge, unusual tax codes, self-employment, and inheritance tax. The page lists them.
 - **Yearly tax is an estimate for the whole year.** One payslip can differ.
 - **The 2027/28 file** leaves Scottish tax, student loans and qualifying earnings blank, because they weren't published on 01/01/2027.

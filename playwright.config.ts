@@ -27,10 +27,11 @@ export default defineConfig({
         { name: "chrome", use: { ...devices["Desktop Chrome"], channel: "chrome" } },
       ]
     : [{ name: "chromium", use: { ...devices["Desktop Chrome"] } }],
-  webServer: {
-    command: `node scripts/serve-out.mjs --port ${PORT}`,
-    url: `http://127.0.0.1:${PORT}/`,
+  // The second one answers like the Windows app does (tests/e2e/app-shell.spec.ts).
+  webServer: [PORT, PORT + 2].map((port) => ({
+    command: `node scripts/serve-out.mjs --port ${port}${port === PORT ? "" : " --app-shell"}`,
+    url: `http://127.0.0.1:${port}/`,
     reuseExistingServer: false,
     timeout: 30_000,
-  },
+  })),
 });

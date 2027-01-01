@@ -16,7 +16,7 @@ Right-click the zip, choose **Extract All**, and use a short folder outside OneD
 
 **3. Follow the page that opens.** It walks through what only a person can check, with Pass, Fail and Skip, and opens the right browser, app and folder for you. Answers are saved as you go, so you can stop and come back with the same double-click.
 
-**4. Optional: build the Windows app.** Double-click `BUILD-WINDOWS-APP.cmd`, then `RUN-CHECKS.cmd` again and press Enter to go straight to the guided page. It offers to install Microsoft's C++ tools and Rust, which is several GB. Afterwards commit the new `src-tauri/Cargo.lock`.
+**4. Optional: build the Windows app.** Double-click `BUILD-WINDOWS-APP.cmd`, then `RUN-CHECKS.cmd` again and press Enter to go straight to the guided page. It offers to install Microsoft's C++ tools and Rust, which is several GB. If the installer can't be made, the app itself still works.
 
 **5. The results** are in `check-results/Windows-check-results.md`. Your user name, folder and computer name are left out. Read it before you share it.
 

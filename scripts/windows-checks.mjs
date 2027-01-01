@@ -15,6 +15,7 @@ import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { release } from "node:os";
 import { join } from "node:path";
+import { connect } from "node:net";
 import { createInterface } from "node:readline/promises";
 import { CHECK_FILES, NODE_MODULES, readState, ROOT, tidy, writeResults } from "./checks/results.mjs";
 
@@ -75,7 +76,7 @@ function browserVersion(id) {
 
 function describeComputer() {
   state.computer = {
-    system: win ? `Windows ${Number(release().split(".")[2]) >= 22000 ? "11" : "10 or older"} (build ${release()})` : `${process.platform} ${release()}: a rehearsal, NOT Windows evidence`,
+    system: win ? `Windows ${Number(release().split(".")[2]) >= 22000 ? "11" : "10 or older"} (build ${release()})${Number(release().split(".")[2]) >= 22000 ? "" : ". The final release check needs Windows 11"}` : `${process.platform} ${release()}: a rehearsal, NOT Windows evidence`,
     node: process.version,
     edge: win ? (browserVersion("Microsoft\\EdgeUpdate\\Clients\\{56EB18F8-B008-4CBD-B6D2-8C97FE7E9062}") ?? "not found") : "not used",
     chrome: win ? (browserVersion("Google\\Update\\Clients\\{8A69D345-D564-463C-AFF1-A69D9E530F96}") ?? "not found") : "not used",
@@ -96,8 +97,18 @@ async function install() {
   return ok;
 }
 
+/** Another copy of this, or its guided page, would use the same addresses and overwrite the results. */
+const inUse = (port) =>
+  new Promise((resolve) => {
+    const s = connect(port, "127.0.0.1", () => (s.destroy(), resolve(true)));
+    s.on("error", () => resolve(false));
+  });
+
+const APP_CHECKS = ["app", "installer", "cargo-audit-tool", "cargo-audit"];
+
 async function automatic() {
-  state.automatic = {};
+  // Building the app is a separate double-click, so keep what it found.
+  state.automatic = Object.fromEntries(Object.entries(state.automatic).filter(([key]) => APP_CHECKS.includes(key)));
   console.log("\nAutomatic checks. Leave the computer on and plugged in. This can take 10 to 30 minutes.\n");
   if (!(await install())) return;
   // In groups: things that don't affect each other run together, heavy things don't.
@@ -127,10 +138,23 @@ async function buildApp() {
   if (!win) return console.log("The Windows app can only be built on Windows.");
   if (!(await install())) return;
   console.log("\nBuilding the Windows app. The first time can take 10 to 20 minutes.\n");
-  const ok = await check("app", "Build the Windows app and its installer", () => node("@tauri-apps/cli/tauri.js", ["build"], { log: "app" }));
+  const ok = await check("app", "Build the Windows app", () => node("@tauri-apps/cli/tauri.js", ["build", "--no-bundle"], { log: "app" }));
+  // The installer needs a small tool from GitHub the first time, and downloads can drop. Try three times.
+  const installer = ok && (await check("installer", "Make the installer", async () => {
+    let last;
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      last = await node("@tauri-apps/cli/tauri.js", ["bundle", "--bundles", "nsis"], { log: "installer" });
+      if (last.ok) break;
+      if (attempt < 3) {
+        console.log("       That didn't work. Trying again in 10 seconds.");
+        await new Promise((r) => setTimeout(r, 10_000));
+      }
+    }
+    return last;
+  }));
   if (spawnSync("cargo", ["audit", "--version"], { windowsHide: true }).status !== 0) await check("cargo-audit-tool", "Get the Rust security checker", () => run("cargo", ["install", "cargo-audit", "--locked"], { log: "cargo-audit-tool" }));
   await check("cargo-audit", "Known security problems in Rust packages", () => run("cargo", ["audit", "--file", "src-tauri/Cargo.lock"], { log: "cargo-audit" }));
-  if (ok) console.log("\nThe app: src-tauri\\target\\release\\household-finance.exe\nThe installer is in: src-tauri\\target\\release\\bundle\\nsis\n\nDouble-click RUN-CHECKS.cmd for the guided checks.");
+  if (ok) console.log(`\nThe app: src-tauri\\target\\release\\household-finance.exe\n${installer ? "The installer is in: src-tauri\\target\\release\\bundle\\nsis" : "The installer wasn't made, but the app works without it. Double-click BUILD-WINDOWS-APP.cmd to try again."}\n\nDouble-click RUN-CHECKS.cmd for the guided checks.`);
 }
 
 async function guide() {
@@ -156,6 +180,10 @@ async function wantsAutomatic() {
   return /^r/i.test(answer.trim());
 }
 
+if ((await inUse(4174)) || (await inUse(4173))) {
+  console.log("The checks are already open in another black window. Close that window first, then double-click this file again.");
+  process.exit(1);
+}
 describeComputer();
 writeResults(state);
 if (args.has("--app")) await buildApp();

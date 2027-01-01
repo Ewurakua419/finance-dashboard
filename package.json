@@ -12,7 +12,7 @@
     "setup": "npm ci && node scripts/icloud-nosync.mjs",
     "icloud:nosync": "node scripts/icloud-nosync.mjs",
     "dev": "node scripts/vendor-assets.mjs && node scripts/next.mjs dev",
-    "build": "node scripts/vendor-assets.mjs && node scripts/next.mjs build && node scripts/apply-csp.mjs && node scripts/check-offline.mjs && node scripts/fingerprint.mjs",
+    "build": "node scripts/vendor-assets.mjs && node scripts/next.mjs build && node scripts/segment-files.mjs && node scripts/apply-csp.mjs && node scripts/check-offline.mjs && node scripts/fingerprint.mjs",
     "build:repro": "node scripts/check-reproducible.mjs",
     "serve:out": "node scripts/serve-out.mjs",
     "typecheck": "tsc --noEmit",
