@@ -1,0 +1,54 @@
+﻿Tax year,,2027/28,,e.g. 2027/28,
+Status,,"Announced, not final",,"Official, or Announced, not final, or Your assumption",
+Source,,GOV.UK: Budget 2026 Annex A rates and allowances; Pensions Tax Allowance explainer; proposed benefit and pension rates 2027 to 2028; minimum wage rates,,Where the figures came from,
+Checked on,,2027-01-01,,YYYY-MM-DD,
+Section,Figure,Value,Unit,What it is,Key
+Income tax,Personal Allowance,12570,£,Income a year with no tax.,personal-allowance
+Income tax,Allowance starts to fall at,100000,£,Adjusted net income above this lowers the allowance by £1 for every £2.,allowance-taper-from
+Income tax,Basic rate,20,%,"England, Wales and Northern Ireland. Also the tax relief pension providers claim.",uk-basic-rate
+Income tax,Basic rate up to,37700,£,Income after the Personal Allowance.,uk-basic-to
+Income tax,Higher rate,40,%,,uk-higher-rate
+Income tax,Higher rate up to,125140,£,Income after the Personal Allowance.,uk-higher-to
+Income tax,Additional rate,45,%,Above the higher rate limit.,uk-additional-rate
+Income tax in Scotland,Starter rate,,%,,scot-starter-rate
+Income tax in Scotland,Starter rate up to,,£,Income after the Personal Allowance.,scot-starter-to
+Income tax in Scotland,Basic rate,,%,,scot-basic-rate
+Income tax in Scotland,Basic rate up to,,£,Income after the Personal Allowance.,scot-basic-to
+Income tax in Scotland,Intermediate rate,,%,,scot-intermediate-rate
+Income tax in Scotland,Intermediate rate up to,,£,Income after the Personal Allowance.,scot-intermediate-to
+Income tax in Scotland,Higher rate,,%,,scot-higher-rate
+Income tax in Scotland,Higher rate up to,,£,Income after the Personal Allowance.,scot-higher-to
+Income tax in Scotland,Advanced rate,,%,,scot-advanced-rate
+Income tax in Scotland,Advanced rate up to,,£,Income after the Personal Allowance.,scot-advanced-to
+Income tax in Scotland,Top rate,,%,Above the advanced rate limit.,scot-top-rate
+National Insurance,"Employees pay from, a week",242,£,Primary threshold.,ni-primary-week
+National Insurance,"Employees pay from, a month",1048,£,Primary threshold.,ni-primary-month
+National Insurance,"Upper earnings limit, a week",967,£,Also where employers start paying for people under 21 and apprentices under 25.,ni-upper-week
+National Insurance,"Upper earnings limit, a month",4189,£,,ni-upper-month
+National Insurance,"Employers pay from, a week",96,£,Secondary threshold.,ni-secondary-week
+National Insurance,"Employers pay from, a month",417,£,Secondary threshold.,ni-secondary-month
+National Insurance,Employee main rate,8,%,Between the two limits.,ni-main-rate
+National Insurance,Employee rate above the upper limit,2,%,,ni-upper-rate
+National Insurance,Employee rate for category J,2,%,"Between the two limits, when National Insurance is deferred.",ni-deferment-rate
+National Insurance,Employer rate,15,%,,ni-employer-rate
+Student loans,Plan 1 threshold,,£,A year.,student-1
+Student loans,Plan 2 threshold,,£,A year.,student-2
+Student loans,Plan 4 threshold,,£,A year.,student-4
+Student loans,Plan 5 threshold,,£,Only if it applies that year. A year. Repayments started in April 2026.,student-5
+Student loans,Postgraduate loan threshold,,£,A year.,student-postgraduate
+Student loans,Student loan rate,9,%,Of pay above the threshold.,student-rate
+Student loans,Postgraduate loan rate,6,%,Of pay above the threshold.,postgraduate-rate
+Pensions,Annual allowance,60000,£,The most that can go into pensions in a tax year before a tax charge.,annual-allowance
+Pensions,Allowance after flexible access,10000,£,The money purchase annual allowance.,flexible-access-allowance
+Pensions,Taper: threshold income,200000,£,The allowance can only be tapered above this.,taper-threshold-income
+Pensions,Taper: adjusted income,260000,£,The allowance falls by £1 for every £2 above this.,taper-adjusted-income
+Pensions,Taper: lowest allowance,10000,£,,taper-minimum
+Pensions,"Tax relief without earnings, up to",3600,£,"Your own contributions get relief up to your earnings, or this if it's more.",relief-minimum
+Pensions,Lump sum allowance,268275,£,The most you can take tax-free from pensions over your life.,lump-sum-allowance
+Pensions,Qualifying earnings from,,£,A year.,qualifying-from
+Pensions,Qualifying earnings to,,£,A year.,qualifying-to
+Other,"Minimum wage, 21 and over",13.21,£,An hour. Salary sacrifice can't take pay below it.,minimum-wage
+Other,Full new State Pension,250.7,£,A week.,state-pension-week
+Other,"Salary sacrifice free of National Insurance, up to",,£,"Only if it applies that year. A year, for pension contributions. The limit starts on 6 April 2029.",sacrifice-ni-limit
+Other,Pensions Tax Allowance,94,£,"Only if it applies that year. Tax taken off for people over State Pension age on low incomes, from April 2027.",pensions-tax-allowance
+Other,Pensions Tax Allowance falls above,13037,£,Only if it applies that year. By £1 for every £3 of income above this.,pensions-tax-allowance-income

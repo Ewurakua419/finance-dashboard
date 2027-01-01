@@ -84,7 +84,8 @@ describe("changes", () => {
       '"SYNTHETIC mortgage": rate 7% from 01/01/2028',
       "Invest £50.00 a month and a lump sum of £500.00 from 01/02/2027, assuming −3.5% a year",
     ]);
-    expect(new Set(all().map((c) => c.kind))).toEqual(new Set(SCENARIO_CHANGE_KINDS));
+    // The four kinds for pay and retirement are in pay-changes.test.ts.
+    expect(new Set([...all().map((c) => c.kind), "sacrifice", "pay", "retire", "later-life"])).toEqual(new Set(SCENARIO_CHANGE_KINDS));
     expect(Object.keys(CHANGE_LABELS).sort()).toEqual([...SCENARIO_CHANGE_KINDS].sort());
     const empty: WorkspaceDocument = { ...h.doc, recurring: [], plannedItems: [], goals: [], earmarks: [], liabilities: [] };
     for (const c of all()) expect(describeChange(empty, c)).not.toContain("undefined");

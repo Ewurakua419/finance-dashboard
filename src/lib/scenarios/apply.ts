@@ -9,6 +9,7 @@
 import { addDays, addMonths, type LocalDate } from "../dates";
 import { ChangeError } from "../ledger/errors";
 import { newId, type Id } from "../ids";
+import type { ExtraPension, PayChanges } from "../tax";
 import { datesFrom, milestoneDates, setAllocation, type ForecastAdjustments, type LoanChanges } from "../planning";
 import { MAX_EARMARKS, type Earmark, type Goal, type Milestone, type PlannedItem, type ScenarioChange, type WorkspaceDocument } from "../workspace/schema";
 
@@ -27,6 +28,8 @@ export interface AppliedScenario {
   readonly cashDoc: WorkspaceDocument;
   readonly adjust: Omit<ForecastAdjustments, "lines">;
   readonly invest: readonly InvestChange[];
+  /** Changes to gross pay and pension contributions. */
+  readonly pay: PayChanges;
   readonly issues: readonly ChangeIssue[];
 }
 
@@ -130,6 +133,8 @@ export function applyChanges(plan: WorkspaceDocument, changes: readonly Scenario
   const fromTomorrow = new Set<string>();
   const added = new Set<string>();
   const invest: InvestChange[] = [];
+  const extra: ExtraPension[] = [];
+  const salary: PayChanges["salary"][number][] = [];
   const issues: ChangeIssue[] = [];
   const loans = new Map<string, LoanChanges>();
   /** Later changes of these win over earlier ones; the earlier one is reported. */
@@ -147,6 +152,15 @@ export function applyChanges(plan: WorkspaceDocument, changes: readonly Scenario
     if (!debt.terms) throw new ChangeError(`"${debt.nickname}" has no terms yet. Add its payment, rate and end date in Assets & debts.`);
     return debt;
   };
+  const job = (id: Id<"job">) => {
+    const found = plan.jobs.find((j) => j.id === id);
+    if (!found) throw new ChangeError("That job has been removed.");
+    return found;
+  };
+  const needPlan = () => {
+    if (!doc.retirement) throw new ChangeError("There's no retirement plan to change. Set one up in Pay & retirement first.");
+    return doc.retirement;
+  };
   const addLoan = (id: string, patch: LoanChanges) => loans.set(id, { ...loans.get(id), ...patch });
 
   changes.forEach((change, index) => {
@@ -157,7 +171,7 @@ export function applyChanges(plan: WorkspaceDocument, changes: readonly Scenario
           doc = { ...doc, planning: { ...doc.planning, inflationRate: change.rate, inflationPeriods: change.periods } };
           break;
         case "fx":
-          if (!doc.fxRates.some((r) => r.from === change.currency || r.to === change.currency)) throw new ChangeError(`There's no exchange rate for ${change.currency} to move. Add one in Settings.`);
+          if (!doc.fxRates.some((r) => r.from === change.currency || r.to === change.currency)) throw new ChangeError(`There's no exchange rate for ${change.currency} to move. Add one in Reconciliation → Exchange rates.`);
           doc = { ...doc, fxRates: movedRates(doc, change) };
           break;
         case "income": {
@@ -246,12 +260,45 @@ export function applyChanges(plan: WorkspaceDocument, changes: readonly Scenario
         case "invest":
           invest.push({ ...change, from: soonest(change.from) });
           break;
+        case "sacrifice": {
+          const j = job(change.jobId);
+          if (change.until !== null && change.until <= today) throw new ChangeError("All its dates have passed.");
+          if (change.monthly * 12 > j.annualSalary) throw new ChangeError(`That's more than "${j.name}" pays each month.`);
+          if (change.bonus > j.bonus) throw new ChangeError(`"${j.name}" has a smaller bonus than that.`);
+          extra.push({ jobId: change.jobId, method: change.method, monthly: change.monthly, bonus: change.bonus, from: soonest(change.from), until: change.until });
+          break;
+        }
+        case "pay":
+          job(change.jobId);
+          salary.push({ jobId: change.jobId, annualSalary: change.annualSalary, from: soonest(change.from) });
+          break;
+        case "retire": {
+          const r = needPlan();
+          if (!r.people.some((x) => x.personId === change.personId)) throw new ChangeError("That person isn't in your retirement plan.");
+          only(`retire:${change.personId}`, index, "when this person stops work");
+          doc = { ...doc, retirement: { ...r, people: r.people.map((x) => (x.personId === change.personId ? { personId: x.personId, workEnds: change.workEnds, reducedFrom: change.reducedFrom, reducedPercent: change.reducedPercent } : x)) } };
+          break;
+        }
+        case "later-life": {
+          const r = needPlan();
+          doc = {
+            ...doc,
+            retirement: {
+              ...r,
+              ...(change.livingCosts === null ? {} : { livingBasis: "entered", essentialCosts: change.livingCosts, flexibleCosts: 0 }),
+              investmentReturn: change.investmentReturn ?? r.investmentReturn,
+              pensionReturn: change.pensionReturn ?? r.pensionReturn,
+              untilAge: change.untilAge ?? r.untilAge,
+            },
+          };
+          break;
+        }
       }
     } catch (e) {
       if (!(e instanceof ChangeError)) throw e;
       issues.push({ index, message: e.message });
     }
   });
-  return { doc, cashDoc, adjust: { income, everyday, loans, fromTomorrow, added }, invest, issues: issues.sort((a, b) => a.index - b.index) };
+  return { doc, cashDoc, adjust: { income, everyday, loans, fromTomorrow, added }, invest, pay: { extra, salary }, issues: issues.sort((a, b) => a.index - b.index) };
 }
 

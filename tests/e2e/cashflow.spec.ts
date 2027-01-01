@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { lloyds, templateStatement } from "../synthetic/household";
 import { monthlyStatements, ordinaryMonth } from "../synthetic/cashflow";
 import { installFakeFsa } from "./support/fake-fsa";
@@ -13,15 +13,9 @@ import { installFakeFsa } from "./support/fake-fsa";
 const PASS = "harbour lantern quartz meadow";
 test.describe.configure({ timeout: 120_000 });
 
-const offOrigin: string[] = [];
 const MONTHS = ["2026-01", "2026-02", "2026-03", "2026-04"];
 
 async function start(page: Page) {
-  offOrigin.length = 0;
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (!["127.0.0.1", "localhost"].includes(url.hostname) && url.protocol !== "data:" && url.protocol !== "blob:") offOrigin.push(request.url());
-  });
   await page.addInitScript(installFakeFsa);
   await page.goto("/");
   await page.getByTestId("new-workspace").click();
@@ -45,10 +39,6 @@ async function start(page: Page) {
   await nav(page, "Cash flow");
   await expect(page.getByRole("heading", { level: 1, name: "Cash flow" })).toBeVisible();
 }
-
-test.afterEach(() => {
-  expect(offOrigin, "every request stays on this computer").toEqual([]);
-});
 
 const nav = (page: Page, name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true }).click();
 

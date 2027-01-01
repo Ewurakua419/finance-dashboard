@@ -1,6 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { installFakeFsa } from "./support/fake-fsa";
 
 /**
@@ -16,17 +16,11 @@ test.describe.configure({ timeout: 120_000 });
 
 const PASS = "SYNTHETIC fixture passphrase v9";
 const FIXTURE = fileURLToPath(new URL("../fixtures/workspace-v9.hfw", import.meta.url));
-const offOrigin: string[] = [];
 const nav = (page: Page, name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true }).click();
 const row = (page: Page, name: string) => page.getByTestId("scenario-row").filter({ hasText: name });
 const result = (page: Page, key: string, column: number) => page.locator(`[data-testid="result-row"][data-key="${key}"] td`).nth(column);
 
 async function start(page: Page) {
-  offOrigin.length = 0;
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (!["127.0.0.1", "localhost"].includes(url.hostname) && url.protocol !== "data:" && url.protocol !== "blob:") offOrigin.push(request.url());
-  });
   page.on("dialog", (d) => void d.accept());
   await page.clock.setFixedTime(new Date("2026-12-27T12:00:00Z"));
   await page.addInitScript(installFakeFsa);
@@ -50,10 +44,6 @@ async function overpay(page: Page, monthly: string) {
   await page.getByTestId("change-save").click();
   await expect(page.getByTestId("scenario-change")).toHaveCount(1);
 }
-
-test.afterEach(() => {
-  expect(offOrigin, "every request stays on this computer").toEqual([]);
-});
 
 test("§12: try a choice next to the plan, save it, revise it, and keep every version", async ({ page }) => {
   await start(page);

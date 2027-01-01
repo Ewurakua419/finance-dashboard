@@ -1,0 +1,958 @@
+{
+ "automatic": {
+  "1": [
+   {
+    "file": "tests/e2e/workspace.spec.ts",
+    "test": "weak passphrases are refused"
+   }
+  ],
+  "2": [
+   {
+    "file": "tests/e2e/workspace.spec.ts",
+    "test": "Save writes an encrypted file"
+   }
+  ],
+  "3": [
+   {
+    "file": "tests/e2e/workspace.spec.ts",
+    "test": "later saves are one click"
+   }
+  ],
+  "4": [
+   {
+    "file": "tests/e2e/workspace.spec.ts",
+    "test": "warns before closing"
+   }
+  ],
+  "5": [
+   {
+    "file": "tests/e2e/workspace.spec.ts",
+    "test": "after a restart nothing shows"
+   }
+  ],
+  "6": [
+   {
+    "file": "tests/e2e/workspace.spec.ts",
+    "test": "after a restart nothing shows"
+   }
+  ],
+  "7": [
+   {
+    "file": "tests/e2e/workspace.spec.ts",
+    "test": "a file that is not a workspace"
+   }
+  ],
+  "8": [
+   {
+    "file": "tests/e2e/workspace.spec.ts",
+    "test": "Lock removes all"
+   }
+  ],
+  "9": [
+   {
+    "file": "tests/e2e/workspace.spec.ts",
+    "test": "the auto-lock time can be changed"
+   }
+  ],
+  "10": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "10, 13:"
+   }
+  ],
+  "11": [
+   {
+    "file": "tests/e2e/workspace.spec.ts",
+    "test": "shows Save failed with a plain reason"
+   }
+  ],
+  "13": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "10, 13:"
+   }
+  ],
+  "14": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "14:"
+   }
+  ],
+  "17": [
+   {
+    "file": "tests/e2e/workspace.spec.ts",
+    "test": "after create, save, lock and unlock"
+   }
+  ],
+  "18": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "18, 19, 22:"
+   }
+  ],
+  "19": [
+   {
+    "file": "tests/e2e/statements.spec.ts",
+    "test": "I-2 / I-2A"
+   }
+  ],
+  "20": [
+   {
+    "file": "tests/e2e/statements.spec.ts",
+    "test": "I-2 / I-2A"
+   }
+  ],
+  "21": [
+   {
+    "file": "tests/e2e/reconciliation.spec.ts",
+    "test": "a statement that doesn't reconcile"
+   }
+  ],
+  "22": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "18, 19, 22:"
+   }
+  ],
+  "23": [
+   {
+    "file": "tests/e2e/statements.spec.ts",
+    "test": "HSBC-style file is unassigned"
+   }
+  ],
+  "24": [
+   {
+    "file": "tests/e2e/statements.spec.ts",
+    "test": "review mode, people"
+   }
+  ],
+  "25": [
+   {
+    "file": "tests/e2e/statements.spec.ts",
+    "test": "review mode, people"
+   }
+  ],
+  "26": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "26, 27:"
+   }
+  ],
+  "27": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "26, 27:"
+   }
+  ],
+  "29": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "29–37, 39: the whole set"
+   },
+   {
+    "file": "tests/e2e/pdf-statements.spec.ts",
+    "test": "I-2A"
+   }
+  ],
+  "30": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "29–37, 39: the whole set"
+   }
+  ],
+  "31": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "29–37, 39: the whole set"
+   }
+  ],
+  "32": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "29–37, 39: the whole set"
+   }
+  ],
+  "33": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "29–37, 39: the whole set"
+   },
+   {
+    "file": "tests/e2e/pdf-statements.spec.ts",
+    "test": "I-3"
+   }
+  ],
+  "34": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "29–37, 39: the whole set"
+   }
+  ],
+  "35": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "29–37, 39: the whole set"
+   }
+  ],
+  "36": [
+   {
+    "file": "tests/e2e/pdf-statements.spec.ts",
+    "test": "an unfamiliar PDF layout"
+   }
+  ],
+  "37": [
+   {
+    "file": "tests/e2e/pdf-statements.spec.ts",
+    "test": "a password-protected PDF"
+   }
+  ],
+  "38": [
+   {
+    "file": "tests/e2e/pdf-statements.spec.ts",
+    "test": "a scanned statement"
+   }
+  ],
+  "39": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "29–37, 39: the whole set"
+   },
+   {
+    "file": "tests/e2e/pdf-statements.spec.ts",
+    "test": "a damaged PDF"
+   }
+  ],
+  "40": [
+   {
+    "file": "tests/e2e/support/test.ts",
+    "test": "the app asks for nothing outside this computer"
+   }
+  ],
+  "41": [
+   {
+    "file": "tests/e2e/support/test.ts",
+    "test": "the app asks for nothing outside this computer"
+   }
+  ],
+  "42": [
+   {
+    "file": "src/lib/ledger/pdf-import.test.ts",
+    "test": "a replacement card's statement filed under the existing card account is recognised next time"
+   },
+   {
+    "file": "src/lib/ledger/pdf-import.test.ts",
+    "test": "moving a statement later teaches the account its number"
+   }
+  ],
+  "46": [
+   {
+    "file": "tests/e2e/reconciliation.spec.ts",
+    "test": "I-4: the owner"
+   }
+  ],
+  "47": [
+   {
+    "file": "tests/e2e/reconciliation.spec.ts",
+    "test": "I-4: the owner"
+   }
+  ],
+  "48": [
+   {
+    "file": "tests/e2e/reconciliation.spec.ts",
+    "test": "the owner can undo"
+   }
+  ],
+  "49": [
+   {
+    "file": "tests/e2e/reconciliation.spec.ts",
+    "test": "the owner can undo"
+   }
+  ],
+  "50": [
+   {
+    "file": "tests/e2e/reconciliation.spec.ts",
+    "test": "a statement that doesn't reconcile"
+   }
+  ],
+  "51": [
+   {
+    "file": "tests/e2e/reconciliation.spec.ts",
+    "test": "a statement that doesn't reconcile"
+   }
+  ],
+  "52": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "52:"
+   }
+  ],
+  "53": [
+   {
+    "file": "src/lib/reconcile/repayments.test.ts",
+    "test": "clears the expectation when the bank debit arrives"
+   },
+   {
+    "file": "src/lib/reconcile/repayments.test.ts",
+    "test": "without adding the £25 minimum payment"
+   }
+  ],
+  "54": [
+   {
+    "file": "tests/e2e/reconciliation.spec.ts",
+    "test": "reconciliation tabs work"
+   }
+  ],
+  "55": [
+   {
+    "file": "tests/e2e/support/test.ts",
+    "test": "the app asks for nothing outside this computer"
+   }
+  ],
+  "57": [
+   {
+    "file": "tests/e2e/categories.spec.ts",
+    "test": "I-4A"
+   }
+  ],
+  "58": [
+   {
+    "file": "tests/e2e/categories.spec.ts",
+    "test": "I-4A"
+   }
+  ],
+  "59": [
+   {
+    "file": "tests/e2e/categories.spec.ts",
+    "test": "I-4A"
+   }
+  ],
+  "60": [
+   {
+    "file": "tests/e2e/categories.spec.ts",
+    "test": "I-4A"
+   }
+  ],
+  "61": [
+   {
+    "file": "tests/e2e/categories.spec.ts",
+    "test": "the owner adds a category"
+   }
+  ],
+  "62": [
+   {
+    "file": "tests/e2e/categories.spec.ts",
+    "test": "re-running built-in"
+   }
+  ],
+  "63": [
+   {
+    "file": "src/lib/categories/export.test.ts",
+    "test": "exports every counted transaction with its category"
+   }
+  ],
+  "64": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "64, 74, 88, 103, 118:"
+   }
+  ],
+  "65": [
+   {
+    "file": "tests/e2e/support/test.ts",
+    "test": "the app asks for nothing outside this computer"
+   }
+  ],
+  "67": [
+   {
+    "file": "tests/e2e/cashflow.spec.ts",
+    "test": "§8.1–8.3"
+   }
+  ],
+  "68": [
+   {
+    "file": "tests/e2e/cashflow.spec.ts",
+    "test": "§8.1–8.3"
+   }
+  ],
+  "69": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "69, 73:"
+   }
+  ],
+  "70": [
+   {
+    "file": "tests/e2e/cashflow.spec.ts",
+    "test": "§8.4"
+   }
+  ],
+  "71": [
+   {
+    "file": "tests/e2e/cashflow.spec.ts",
+    "test": "§8.5"
+   }
+  ],
+  "72": [
+   {
+    "file": "tests/e2e/cashflow.spec.ts",
+    "test": "§8.6"
+   }
+  ],
+  "73": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "69, 73:"
+   }
+  ],
+  "74": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "64, 74, 88, 103, 118:"
+   }
+  ],
+  "75": [
+   {
+    "file": "tests/e2e/support/test.ts",
+    "test": "the app asks for nothing outside this computer"
+   }
+  ],
+  "77": [
+   {
+    "file": "tests/e2e/holdings.spec.ts",
+    "test": "§9.1–9.4"
+   }
+  ],
+  "78": [
+   {
+    "file": "tests/e2e/holdings.spec.ts",
+    "test": "§9.1–9.4"
+   }
+  ],
+  "79": [
+   {
+    "file": "tests/e2e/holdings.spec.ts",
+    "test": "§9.1–9.4"
+   }
+  ],
+  "80": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "80:"
+   }
+  ],
+  "81": [
+   {
+    "file": "tests/e2e/holdings.spec.ts",
+    "test": "§9.3"
+   }
+  ],
+  "82": [
+   {
+    "file": "tests/e2e/holdings.spec.ts",
+    "test": "§10:"
+   }
+  ],
+  "83": [
+   {
+    "file": "tests/e2e/holdings.spec.ts",
+    "test": "§10:"
+   }
+  ],
+  "84": [
+   {
+    "file": "tests/e2e/holdings.spec.ts",
+    "test": "§10:"
+   }
+  ],
+  "85": [
+   {
+    "file": "tests/e2e/holdings.spec.ts",
+    "test": "§9.5"
+   }
+  ],
+  "86": [
+   {
+    "file": "tests/e2e/holdings.spec.ts",
+    "test": "§9.5"
+   }
+  ],
+  "87": [
+   {
+    "file": "tests/e2e/holdings.spec.ts",
+    "test": "§9.5"
+   },
+   {
+    "file": "src/lib/holdings/workbook.test.ts",
+    "test": "refuses damaged, encrypted, oversized"
+   }
+  ],
+  "88": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "64, 74, 88, 103, 118:"
+   }
+  ],
+  "89": [
+   {
+    "file": "tests/e2e/support/test.ts",
+    "test": "the app asks for nothing outside this computer"
+   }
+  ],
+  "91": [
+   {
+    "file": "tests/e2e/plans.spec.ts",
+    "test": "§11.6: plan a child"
+   }
+  ],
+  "92": [
+   {
+    "file": "tests/e2e/plans.spec.ts",
+    "test": "§11.6: plan a child"
+   }
+  ],
+  "93": [
+   {
+    "file": "tests/e2e/plans.spec.ts",
+    "test": "§11.6: plan a child"
+   }
+  ],
+  "94": [
+   {
+    "file": "tests/unit/former-manual-checks.test.ts",
+    "test": "94:"
+   }
+  ],
+  "95": [
+   {
+    "file": "tests/e2e/plans.spec.ts",
+    "test": "§11.2"
+   }
+  ],
+  "96": [
+   {
+    "file": "tests/e2e/plans.spec.ts",
+    "test": "§11.6: plan a child"
+   }
+  ],
+  "97": [
+   {
+    "file": "tests/e2e/plans.spec.ts",
+    "test": "§11.1: planned costs"
+   }
+  ],
+  "98": [
+   {
+    "file": "tests/e2e/plans.spec.ts",
+    "test": "§11.1: planned costs"
+   }
+  ],
+  "99": [
+   {
+    "file": "tests/e2e/plans.spec.ts",
+    "test": "§11.1: a confirmed payment due"
+   },
+   {
+    "file": "src/lib/planning/forecast.test.ts",
+    "test": "adds everyday spending"
+   }
+  ],
+  "100": [
+   {
+    "file": "tests/e2e/plans.spec.ts",
+    "test": "§11.1: planned costs"
+   }
+  ],
+  "101": [
+   {
+    "file": "tests/e2e/plans.spec.ts",
+    "test": "§11.5"
+   }
+  ],
+  "102": [
+   {
+    "file": "tests/unit/former-manual-checks.test.ts",
+    "test": "102:"
+   }
+  ],
+  "103": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "64, 74, 88, 103, 118:"
+   }
+  ],
+  "104": [
+   {
+    "file": "tests/e2e/support/test.ts",
+    "test": "the app asks for nothing outside this computer"
+   }
+  ],
+  "106": [
+   {
+    "file": "tests/e2e/scenarios.spec.ts",
+    "test": "§12: try a choice"
+   }
+  ],
+  "107": [
+   {
+    "file": "tests/e2e/scenarios.spec.ts",
+    "test": "§12: try a choice"
+   }
+  ],
+  "108": [
+   {
+    "file": "tests/e2e/scenarios.spec.ts",
+    "test": "§12: try a choice"
+   }
+  ],
+  "109": [
+   {
+    "file": "tests/e2e/scenarios.spec.ts",
+    "test": "§12: allocate the surplus"
+   }
+  ],
+  "110": [
+   {
+    "file": "tests/e2e/scenarios.spec.ts",
+    "test": "§12: update the plan"
+   }
+  ],
+  "111": [
+   {
+    "file": "tests/e2e/scenarios.spec.ts",
+    "test": "§12: update the plan"
+   }
+  ],
+  "112": [
+   {
+    "file": "tests/e2e/scenarios.spec.ts",
+    "test": "§13 R9-H"
+   }
+  ],
+  "113": [
+   {
+    "file": "tests/e2e/scenarios.spec.ts",
+    "test": "§13 R9-H"
+   }
+  ],
+  "114": [
+   {
+    "file": "tests/e2e/scenarios.spec.ts",
+    "test": "§13 R9-H"
+   }
+  ],
+  "115": [
+   {
+    "file": "tests/e2e/scenarios.spec.ts",
+    "test": "§13 R9-H"
+   }
+  ],
+  "116": [
+   {
+    "file": "tests/e2e/scenarios.spec.ts",
+    "test": "§13 R9-H"
+   }
+  ],
+  "118": [
+   {
+    "file": "tests/e2e/former-manual-checks.spec.ts",
+    "test": "64, 74, 88, 103, 118:"
+   },
+   {
+    "file": "tests/e2e/support/test.ts",
+    "test": "the app asks for nothing outside this computer"
+   }
+  ],
+  "120": [
+   {
+    "file": "tests/e2e/pay.spec.ts",
+    "test": "§11.3"
+   }
+  ],
+  "121": [
+   {
+    "file": "tests/e2e/pay.spec.ts",
+    "test": "§11.4"
+   }
+  ],
+  "122": [
+   {
+    "file": "tests/e2e/pay.spec.ts",
+    "test": "§11.7"
+   }
+  ],
+  "123": [
+   {
+    "file": "tests/e2e/pay.spec.ts",
+    "test": "tax years:"
+   }
+  ],
+  "124": [
+   {
+    "file": "tests/unit/announced-tax-year.test.ts",
+    "test": "import as they are, marked as not final"
+   }
+  ]
+ },
+ "byHand": [
+  {
+   "id": "save",
+   "title": "Save with the real Windows window",
+   "places": [
+    "edge",
+    "chrome",
+    "app"
+   ],
+   "covers": [
+    2,
+    3,
+    16
+   ],
+   "steps": [
+    "Choose New workspace. Use any name and the passphrase orbit lantern pebble quartz.",
+    "Choose Save workspace, and save it in Documents.",
+    "Change the household name, then choose Save workspace again."
+   ],
+   "expect": "The first save opens the normal Windows Save window. The second saves straight away, with no window. Both say \"Saved at\" and the time. If the Windows app downloads a file instead, choose Fail and say so in the note.",
+   "ownerOnly": false
+  },
+  {
+   "id": "open",
+   "title": "Open it again, and try the wrong passphrase",
+   "places": [
+    "edge",
+    "chrome",
+    "app"
+   ],
+   "covers": [
+    4,
+    5,
+    6
+   ],
+   "steps": [
+    "Change the household name once more, then close the window without saving.",
+    "Open the app again and choose Open workspace. Pick your file and type a wrong passphrase first, then the right one."
+   ],
+   "expect": "You are warned before closing with unsaved changes (if the Windows app closes without a warning, choose Fail). The wrong passphrase is refused and the right one opens it.",
+   "ownerOnly": false
+  },
+  {
+   "id": "outside",
+   "title": "Change the file while the app has it open",
+   "places": [
+    "edge"
+   ],
+   "covers": [
+    10,
+    11
+   ],
+   "steps": [
+    "With your file open in the app, copy sample-household.hfw over it in File Explorer, using the same name.",
+    "Change the household name in the app, then choose Save workspace.",
+    "Save to a new file. In File Explorer, open Properties for that new file and tick Read-only. Change the name again and save."
+   ],
+   "expect": "The first save is refused because the file changed outside the app. The second fails with a clear reason. Neither says Saved.",
+   "ownerOnly": false
+  },
+  {
+   "id": "password",
+   "title": "No offer to remember the passphrase",
+   "places": [
+    "edge",
+    "chrome"
+   ],
+   "covers": [
+    15
+   ],
+   "steps": [
+    "Think back over the steps so far."
+   ],
+   "expect": "The browser never offered to save your passphrase.",
+   "ownerOnly": false
+  },
+  {
+   "id": "drop",
+   "title": "Drag files in from File Explorer",
+   "places": [
+    "edge",
+    "chrome",
+    "app"
+   ],
+   "covers": [
+    22,
+    38,
+    46
+   ],
+   "steps": [
+    "Open sample-household.hfw (passphrase: SYNTHETIC fixture passphrase v10), or make a new workspace.",
+    "Go to Statements & accounts. Drag 06-other-bank.pdf and 09-scanned.pdf from the folder onto the upload area together."
+   ],
+   "expect": "Both are read, with 10 new transactions each. The scanned one can take a minute.",
+   "ownerOnly": false
+  },
+  {
+   "id": "offline",
+   "title": "Turn off the internet",
+   "places": [
+    "app"
+   ],
+   "covers": [
+    40,
+    55,
+    65,
+    75,
+    89,
+    104,
+    118
+   ],
+   "steps": [
+    "Turn off Wi-Fi, or unplug the network cable.",
+    "Close the Windows app and open it again. Open sample-household.hfw (passphrase: SYNTHETIC fixture passphrase v10).",
+    "Visit every page in the menu, and upload 01-lloyds-style-march.pdf.",
+    "Turn the internet back on."
+   ],
+   "expect": "Everything works the same.",
+   "ownerOnly": false
+  },
+  {
+   "id": "install",
+   "title": "Install and uninstall the Windows app",
+   "places": [
+    "app"
+   ],
+   "covers": [],
+   "steps": [
+    "Run the installer from the folder shown when the app was built.",
+    "Open the app from the Start menu, then uninstall it in Settings, Apps."
+   ],
+   "expect": "It installs without an administrator password and without downloading anything. It opens empty with the \"Test build\" notice. It uninstalls cleanly.",
+   "ownerOnly": false
+  },
+  {
+   "id": "excel-values",
+   "title": "Valuation workbook in Excel 2016",
+   "places": [
+    "edge"
+   ],
+   "covers": [
+    85,
+    86
+   ],
+   "steps": [
+    "Open sample-household.hfw (passphrase: SYNTHETIC fixture passphrase v10). Go to Assets & debts, then Valuation workbook, and export it.",
+    "Open it in Excel. Choose Enable Editing. Change one yellow value and save.",
+    "Import it back."
+   ],
+   "expect": "Excel opens it with no repair message. The Summary sheet adds up again when you change a value, and the lists in cells work. The app shows one change before importing it.",
+   "ownerOnly": false
+  },
+  {
+   "id": "excel-others",
+   "title": "The other files in Excel 2016",
+   "places": [
+    "edge"
+   ],
+   "covers": [
+    18,
+    51,
+    63,
+    73,
+    100,
+    113,
+    117
+   ],
+   "steps": [
+    "Export or download each of these from sample-household.hfw and open it in Excel: the statement template; the Reconciliation report (Excel); transactions with categories (CSV); the cash flow (CSV); the forward cash flow (CSV); a scenario comparison (Excel); the blank Excel assumption pack; and the blank Excel tax-year template in Pay & retirement, Tax years."
+   ],
+   "expect": "None shows a repair message. Amounts are numbers, dates are dates, and £ signs look right. The lists in the assumption pack work.",
+   "ownerOnly": false
+  },
+  {
+   "id": "pdf-report",
+   "title": "The PDF report",
+   "places": [
+    "edge"
+   ],
+   "covers": [
+    51
+   ],
+   "steps": [
+    "In Reconciliation, export the PDF report and open it in Edge."
+   ],
+   "expect": "It is readable, with page numbers and no full account numbers.",
+   "ownerOnly": false
+  },
+  {
+   "id": "look",
+   "title": "How it looks on your screen",
+   "places": [
+    "edge",
+    "chrome",
+    "app"
+   ],
+   "covers": [
+    122
+   ],
+   "steps": [
+    "With sample-household.hfw open, go through every page, and every tab in Pay & retirement.",
+    "Make the window narrow, then wide again."
+   ],
+   "expect": "Nothing is cut off or overlapping. The retirement chart is readable and shows details as you point at it.",
+   "ownerOnly": false
+  },
+  {
+   "id": "onedrive",
+   "title": "Optional: save in OneDrive",
+   "places": [
+    "edge"
+   ],
+   "covers": [
+    12
+   ],
+   "steps": [
+    "Save a workspace into your OneDrive folder, then save it again."
+   ],
+   "expect": "Both saves work.",
+   "ownerOnly": false
+  },
+  {
+   "id": "real-statements",
+   "title": "Your real statements",
+   "places": [
+    "edge"
+   ],
+   "covers": [
+    28,
+    43,
+    44,
+    45,
+    56,
+    66,
+    76
+   ],
+   "steps": [
+    "Do this last, and only if every step above passed. Make a new workspace for it.",
+    "Upload your real Lloyds and HSBC statements (PDF, and CSV if you have them), for three months or more."
+   ],
+   "expect": "Each imports, goes to the right account and agrees with its printed totals. Card repayments match and count once. No automatic category is wrong. Write only what went wrong: never figures, names, descriptions or account numbers.",
+   "ownerOnly": true
+  },
+  {
+   "id": "real-plans",
+   "title": "Your real plans and pay",
+   "places": [
+    "edge"
+   ],
+   "covers": [
+    90,
+    105,
+    119,
+    127
+   ],
+   "steps": [
+    "Enter your real mortgage, goals and pay in that same workspace."
+   ],
+   "expect": "The mortgage estimate is within £10 of your lender's statement. Take-home pay is within a few pounds of your payslip. The forecast looks believable. Write only what looked wrong.",
+   "ownerOnly": true
+  }
+ ]
+}

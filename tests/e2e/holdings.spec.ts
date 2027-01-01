@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { writeXlsx, type XlsxCell } from "../../src/lib/export/xlsx";
 import { WORKBOOK_FORMAT, WORKBOOK_SHEETS } from "../../src/lib/holdings/workbook";
 import { installFakeFsa } from "./support/fake-fsa";
@@ -13,7 +13,6 @@ import { installFakeFsa } from "./support/fake-fsa";
 const PASS = "harbour lantern quartz meadow";
 test.describe.configure({ timeout: 180_000 });
 
-const offOrigin: string[] = [];
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const daysAgo = (n: number) => iso(new Date(Date.now() - n * 86_400_000));
 const yearsAhead = (n: number) => {
@@ -26,11 +25,6 @@ const RECENT = daysAgo(20);
 const nav = (page: Page, name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true }).click();
 
 async function start(page: Page) {
-  offOrigin.length = 0;
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (!["127.0.0.1", "localhost"].includes(url.hostname) && url.protocol !== "data:" && url.protocol !== "blob:") offOrigin.push(request.url());
-  });
   page.on("dialog", (d) => void d.accept());
   await page.addInitScript(installFakeFsa);
   await page.goto("/");
@@ -90,10 +84,6 @@ function filledTemplate(): Buffer {
   );
   return Buffer.from(bytes);
 }
-
-test.afterEach(() => {
-  expect(offOrigin, "every request stays on this computer").toEqual([]);
-});
 
 test("§9.1–9.4: holdings, net worth, property equity, values with history and corrections, undo", async ({ page }) => {
   await start(page);

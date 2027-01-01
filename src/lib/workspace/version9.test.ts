@@ -9,7 +9,7 @@ import { scenarioHousehold, TODAY } from "../../../tests/synthetic/scenarios";
 import type { LocalDate } from "../dates";
 import { newId } from "../ids";
 import { addDecision, adoptScenario, saveScenario, scenarioContext } from "../scenarios";
-import { InvalidWorkspaceContentError, migrateToCurrent, migrateV8ToV9, validateWorkspaceDocument, type WorkspaceDocument } from "./index";
+import { CURRENT_SCHEMA_VERSION, InvalidWorkspaceContentError, migrateToCurrent, migrateV8ToV9, validateWorkspaceDocument, type WorkspaceDocument } from "./index";
 
 type Json = Record<string, unknown>;
 type Version = Json & { changes: Json[]; basis: Json; plan: Json & { closings: unknown[] }; outcome: Json & { closings: unknown[] }; packs: Json[] };
@@ -134,6 +134,6 @@ describe("migrating version 8 to version 9", () => {
     back.audit = (back.audit as Json[]).filter((a) => !/^(scenario|pack|decision)\./.test(String(a.action)));
     const migrated = migrateToCurrent(back);
     expect(migrated).toMatchObject({ fromVersion: 8, migrated: true });
-    expect(validateWorkspaceDocument(migrated.document)).toMatchObject({ schemaVersion: 9, scenarios: [], goals: [{ name: "SYNTHETIC school" }] });
+    expect(validateWorkspaceDocument(migrated.document)).toMatchObject({ schemaVersion: CURRENT_SCHEMA_VERSION, scenarios: [], goals: [{ name: "SYNTHETIC school" }] });
   });
 });

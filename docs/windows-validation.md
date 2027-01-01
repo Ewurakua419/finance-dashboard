@@ -4,36 +4,32 @@ The PRD requires every release to be tested on the exact build in real Windows 1
 
 Use made-up data only. Never use real statements for these checks.
 
-## One-time setup (developer tools, not needed by the owner)
+## The quick way: one double-click
 
-1. Install **Node.js 24 LTS** from nodejs.org.
-2. Install **Git**.
-3. For the Windows app build only: install **Microsoft C++ Build Tools** (the "Desktop development with C++" workload), then **Rust** from rustup.rs (choose the default MSVC toolchain).
-4. Install `cargo-audit`: `cargo install cargo-audit --locked`.
-5. Make sure **Microsoft Edge** and **Google Chrome** are both installed and up to date.
+**1. Get the project onto Windows,** either way:
+- **Zip:** on the Mac run `npm run zip:windows`, then copy `artifacts/household-finance-for-windows.zip` across. It includes work you haven't committed.
+- **GitHub:** choose **Code → Download ZIP** on the repository page. It only has what you have committed and pushed.
 
-## Phase 0 checks
+Right-click the zip, choose **Extract All**, and use a short folder outside OneDrive, such as `C:\hf`.
 
-Run in PowerShell from the project folder:
+**2. Double-click `RUN-CHECKS.cmd`.** If Windows says it protected your PC, choose **More info → Run anyway**. It offers to install Node.js if it's missing, and needs the internet the first time. It then runs every automatic check in Edge and Chrome, which can take 10 to 30 minutes.
 
-```powershell
-npm ci
-npm run verify                          # typecheck, lint, unit tests, build, browser tests (bundled Chromium)
-npm run build:repro                     # builds twice; both fingerprints must match
-$env:PW_TARGET_BROWSERS = "1"
-npm run test:e2e                        # the same browser tests in installed Edge and Chrome
-Remove-Item Env:PW_TARGET_BROWSERS
-npm run tauri build                     # builds the Windows app
-cd src-tauri; cargo audit; cd ..        # Rust dependency advisories
-```
+**3. Follow the page that opens.** It walks through what only a person can check, with Pass, Fail and Skip, and opens the right browser, app and folder for you. Answers are saved as you go, so you can stop and come back with the same double-click.
 
-Then by hand:
+**4. Optional: build the Windows app.** Double-click `BUILD-WINDOWS-APP.cmd`, then `RUN-CHECKS.cmd` again and press Enter to go straight to the guided page. It offers to install Microsoft's C++ tools and Rust, which is several GB. Afterwards commit the new `src-tauri/Cargo.lock`.
 
-- [ ] Open `src-tauri\target\release\household-finance.exe` directly (no install). The app opens, shows "No workspace is open" and the test-only warning.
-- [ ] Turn off Wi-Fi or unplug the network. Restart the app and check it behaves the same.
-- [ ] Optional network evidence: run Windows Resource Monitor (Network tab) while the app is open and confirm `household-finance.exe` has no remote connections.
-- [ ] Install with the NSIS installer from `src-tauri\target\release\bundle\nsis\`. It installs for the current user without admin and without downloading anything. Uninstall it the same way.
-- [ ] Commit the newly created `src-tauri/Cargo.lock`.
+**5. The results** are in `check-results/Windows-check-results.md`. Your user name, folder and computer name are left out. Read it before you share it.
+
+| To do only part | Run in the project folder |
+|---|---|
+| Automatic checks only | `RUN-CHECKS.cmd --auto` |
+| Guided page only | `RUN-CHECKS.cmd --guide` |
+
+Edge and Chrome must both be installed. Excel is needed for two guided steps; skip them if you don't have it.
+
+## The full list
+
+Every numbered check below is either run by an automatic test or part of a guided step, so **you don't need to work through these tables**. `tests/manual/windows-checks.json` says which. They are here to explain each check, and to repeat one by hand.
 
 ## Phase 1 checks: encrypted workspace
 
@@ -102,7 +98,7 @@ Make the invented PDFs first: `npm run synthetic:pdfs` writes 12 SYNTHETIC state
 | 39 | Upload `10-damaged.pdf` together with any other file | The damaged one is explained plainly; the other still imports |
 | 40 | With the network **off** (Wi-Fi off / cable out), repeat 29 and 38 | Both work exactly the same |
 | 41 | DevTools → Network while doing 38 (browser only) | Every request is to `127.0.0.1` / the app itself; nothing to the internet |
-| 42 | Move one statement to another account (**Move selected**), then upload another statement with that number | The second one goes to the chosen account and Details says "Matched by an account number you confirmed for this account earlier." |
+| 42 | Move a statement whose number isn't any account's own number to an account (**Move selected**), then upload another statement with that number | The second one goes to the chosen account and Details says "Matched by an account number you confirmed for this account earlier." |
 | 43 | **Real files (owner only):** upload one recent Lloyds PDF statement and one HSBC current-account PDF | Record only: imported or not, rows read, rows that couldn't be read (the reasons, no content), account matched, each check Agrees / Doesn't agree / Not available |
 | 44 | **Real files:** an HSBC credit-card PDF, and if you have one, an older statement from a different year | Record the same, plus: dates in the right year? repayment notice read as expected-only? |
 | 45 | **Real files:** anything that misreads | Use **Layout report**, read it fully, and only if you are happy that it shows nothing private, send it to me. Otherwise describe the problem in words |
@@ -223,35 +219,21 @@ Use invented figures only (names starting "SYNTHETIC"). You need a test workspac
 | 118 | With the network **off**, repeat 107–116. Then open a workspace saved by the Phase 8 build | Same results; the older file opens with its goals intact and no scenarios |
 | 119 | **Real figures (owner only):** one real choice you're weighing up | Record only whether the results looked believable, and anything that looked wrong |
 
+## Phase 10 checks: pay, pensions, retirement and tax years
+
+Use invented figures only (names starting "SYNTHETIC"), except for check 127.
+
+| # | Check | Expected |
+|---|---|---|
+| 120 | In **Pay & retirement → Pay and tax**, add a job with a salary, a bonus and a pension | Each line from pay to take-home is shown, and they add up |
+| 121 | **Pension choices**: compare £200 a month, then save one as a scenario | Five uses side by side, with a range; the scenario opens in Compare decisions |
+| 122 | **Retirement**: set up a plan, then look at the chart and the tests | A plain verdict, a chart with details as you point at it, and a table with the same figures |
+| 123 | **Tax years**: export 2026/27, change one figure and import it | Every figure is previewed next to the old one; removing it goes back to the built-in figures |
+| 124 | Import `docs/tax-years/TaxYear_2027-28_announced.csv` | Marked "Announced, not final"; the blank figures are listed |
+| 127 | **Real figures (owner only):** your own pay | Take-home is within a few pounds of your payslip. Record only whether it was, and what looked wrong |
+
 ## Record the results
 
-| Item | Value |
-|---|---|
-| Date | |
-| Windows version (Settings → System → About) | |
-| Edge version | |
-| Chrome version | |
-| Build fingerprint (`artifacts/build-manifest.json`) | |
-| `npm run verify` | PASS / FAIL |
-| `npm run build:repro` (same fingerprint twice) | PASS / FAIL |
-| e2e in Edge | PASS / FAIL (n/n) |
-| e2e in Chrome | PASS / FAIL (n/n) |
-| `tauri build` | PASS / FAIL |
-| `cargo audit` | findings |
-| Portable exe opens, empty, test-only warning shown | PASS / FAIL |
-| Works with network off | PASS / FAIL |
-| No remote connections observed | PASS / FAIL / NOT RUN |
-| Installer: current user, no download | PASS / FAIL |
-| Phase 1 checks 1–17 in Edge | PASS / FAIL (list numbers that failed) |
-| Phase 1 checks 1–17 in Chrome | PASS / FAIL (list numbers that failed) |
-| Phase 1 checks 1–16 in the Tauri app | PASS / FAIL (list numbers that failed) |
-| Phase 2 checks 18–28 | PASS / FAIL (list numbers that failed) |
-| Phase 3 checks 29–42 in Edge / Chrome / Tauri | PASS / FAIL (list numbers that failed) |
-| Scanned page time (check 38) | seconds |
-| Real PDFs (checks 43–45) | outcomes only |
-| WebView2 direct write (check 16) | YES (native dialogs) / NO (download fallback) |
-| Tauri close warning (check 4) | Warns / Closes without warning |
-| Password manager prompt (check 15) | None / Edge / Chrome |
-| Notes | |
+The checks write `check-results/Windows-check-results.md` for you: versions, the build fingerprint, every automatic result and your answers.
 
 Record a FAIL as a FAIL, then fix it and rerun. A release stays TEST ONLY until every mandatory gate passes (§3.2).

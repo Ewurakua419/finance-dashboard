@@ -88,6 +88,12 @@ export function createWorkspaceDocument(nickname: string = DEFAULT_HOUSEHOLD_NIC
     assumptionPacks: [],
     decisions: [],
     planSnapshots: [],
+    jobs: [],
+    taxProfiles: [],
+    pensionIncomes: [],
+    pensionPots: [],
+    retirement: null,
+    taxYears: [],
     audit: [],
   };
   return appendAudit(doc, "workspace.created", "New empty workspace created.", now);

@@ -66,6 +66,11 @@ export function removePerson(doc: WorkspaceDocument, id: Id<"person">, now: Date
       `${person.nickname} is an owner of ${owned.length === 1 ? "1 account" : `${owned.length} accounts`} (${names}${owned.length > 3 ? ", …" : ""}). Change the owners of those accounts first.`,
     );
   }
+  // Their pay, tax and pensions would be lost silently, so the owner removes those first.
+  const jobs = doc.jobs.filter((j) => j.personId === id).length;
+  const pensions = doc.pensionIncomes.filter((p) => p.personId === id).length + doc.pensionPots.filter((p) => p.personId === id).length;
+  if (jobs + pensions > 0) throw new ChangeError(`${person.nickname} has ${[jobs > 0 ? "pay" : null, pensions > 0 ? "pension" : null].filter(Boolean).join(" and ")} details in Pay & retirement. Remove those first.`);
+  if (doc.retirement?.people.some((p) => p.personId === id)) throw new ChangeError(`${person.nickname} is in your retirement plan. Take them out of it first.`);
   const plannedItems = doc.plannedItems.map((p) => (p.personId === id ? { ...p, personId: null } : p));
-  return appendAudit({ ...doc, persons: doc.persons.filter((p) => p.id !== id), plannedItems }, "person.removed", "Person removed.", now);
+  return appendAudit({ ...doc, persons: doc.persons.filter((p) => p.id !== id), taxProfiles: doc.taxProfiles.filter((p) => p.personId !== id), plannedItems }, "person.removed", "Person removed.", now);
 }

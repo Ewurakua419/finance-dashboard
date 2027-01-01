@@ -41,6 +41,10 @@ function fieldsFor(kind: ScenarioChangeKind, doc: WorkspaceDocument, f: Fields):
     { key: "from", label: "From", type: "date" },
     { key: "until", label: "Until (optional)", type: "date", note: "Leave blank if it lasts." },
   ];
+  const job = doc.jobs.find((j) => j.id === f.jobId);
+  const jobField: FieldSpec = { key: "jobId", label: "Job", type: "select", options: named(doc.jobs, (j) => j.name), ...(doc.jobs.length === 0 ? { note: "Add the job in Pay & retirement first." } : {}) };
+  const planned = doc.persons.filter((p) => doc.retirement?.people.some((x) => x.personId === p.id));
+  const livingCurrency = doc.retirement?.livingCurrency ?? home;
   switch (kind) {
     case "income":
       return [
@@ -104,6 +108,30 @@ function fieldsFor(kind: ScenarioChangeKind, doc: WorkspaceDocument, f: Fields):
         { key: "way", label: `What one unit of it costs in ${home}`, type: "select", options: DIRECTIONS },
         { key: "percent", label: "By how much (%)", type: "percent" },
       ];
+    case "sacrifice":
+      return [
+        jobField,
+        { key: "method", label: "How it's paid in", type: "select", options: [["sacrifice", "Salary sacrifice into the workplace pension"], ["top-up", "From take-home pay into another pension"]] },
+        { key: "monthly", label: "Pay before tax given up each month (GBP)", type: "amount" },
+        { key: "bonus", label: "Part of each bonus given up (GBP, optional)", type: "amount" },
+        ...range,
+      ];
+    case "pay":
+      return [jobField, { key: "annualSalary", label: "New salary a year, before tax (GBP)", type: "amount", ...(job ? { note: `Now ${fmt(job.annualSalary, "GBP")}. Enter 0 if it stops.` } : {}) }, { key: "from", label: "From", type: "date" }];
+    case "retire":
+      return [
+        { key: "personId", label: "Who", type: "select", options: named(planned, (p) => p.nickname), ...(planned.length === 0 ? { note: "Set up your plan in Pay & retirement → Retirement first." } : {}) },
+        { key: "workEnds", label: "Stops work on", type: "date" },
+        { key: "reducedFrom", label: "Part-time first, from (optional)", type: "date" },
+        ...(f.reducedFrom ? [{ key: "reducedPercent", label: "Part-time pay (% of full pay)", type: "percent" } as const] : []),
+      ];
+    case "later-life":
+      return [
+        { key: "livingCosts", label: `Living costs a year, in today's money (${livingCurrency}, optional)`, type: "amount", note: "Leave anything blank to keep what your plan uses." },
+        { key: "investmentReturn", label: "Return on investments (% a year, optional)", type: "percent", note: "An assumption, not a forecast. It can be negative." },
+        { key: "pensionReturn", label: "Return on pensions (% a year, optional)", type: "percent" },
+        { key: "untilAge", label: "Follow the plan to age (optional)", type: "years" },
+      ];
   }
 }
 
@@ -125,6 +153,9 @@ function blank(kind: ScenarioChangeKind, doc: WorkspaceDocument): Fields {
     goalId: first(doc.goals.filter((g) => g.status === "active")),
     earmarkId: first(doc.earmarks.filter((e) => e.status === "active")),
     itemId: first(doc.plannedItems),
+    jobId: first(doc.jobs),
+    method: "sacrifice",
+    personId: doc.retirement?.people[0]?.personId ?? "",
     costPercent: "0",
     shiftMonths: "0",
   };
@@ -158,6 +189,12 @@ function fieldsOf(change: ScenarioChange, doc: WorkspaceDocument): Fields {
     money("monthly", change.monthly || null, debt);
     money("lump", change.lump || null, debt);
   }
+  if (change.kind === "sacrifice") {
+    money("monthly", change.monthly || null, "GBP");
+    money("bonus", change.bonus || null, "GBP");
+  }
+  if (change.kind === "pay") money("annualSalary", change.annualSalary, "GBP");
+  if (change.kind === "later-life") money("livingCosts", change.livingCosts, doc.retirement?.livingCurrency ?? home);
   if (change.kind === "refinance") {
     money("fee", change.fee || null, debt);
     out.feeAdded = change.feeAdded ? "yes" : "";
@@ -232,6 +269,19 @@ function toChange(kind: ScenarioChangeKind, f: Fields, doc: WorkspaceDocument, w
     }
     case "fx":
       return { kind, currency: get("currency") as CurrencyCode, percent: moved() };
+    case "sacrifice":
+      return { kind, jobId: get("jobId") as Id<"job">, method: get("method") === "top-up" ? "top-up" : "sacrifice", monthly: amount("monthly", "GBP", "the pay given up each month") ?? 0, bonus: amount("bonus", "GBP", "the part of the bonus given up") ?? 0, from: date("from", "when it starts"), until: optionalDate("until") };
+    case "pay": {
+      const annualSalary = amount("annualSalary", "GBP", "the new salary");
+      if (annualSalary === null) throw new Error("Enter the new salary. Use 0 if it stops.");
+      return { kind, jobId: get("jobId") as Id<"job">, annualSalary, from: date("from", "when it changes") };
+    }
+    case "retire": {
+      const reducedFrom = optionalDate("reducedFrom");
+      return { kind, personId: get("personId") as Id<"person">, workEnds: date("workEnds", "the date work stops"), reducedFrom, reducedPercent: reducedFrom ? number("reducedPercent", "part-time pay") : 100 };
+    }
+    case "later-life":
+      return { kind, livingCosts: amount("livingCosts", doc.retirement?.livingCurrency ?? home, "the living costs"), investmentReturn: textOrNull("investmentReturn"), pensionReturn: textOrNull("pensionReturn"), untilAge: get("untilAge") === "" ? null : number("untilAge", "the age") };
   }
 }
 

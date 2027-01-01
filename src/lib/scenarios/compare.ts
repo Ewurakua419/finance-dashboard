@@ -81,6 +81,21 @@ export function outcomeRows(outcomes: readonly ScenarioOutcome[]): CompareRow[] 
   }
   if (invested) rows.push({ key: "invested", label: "Value of money invested", help: "What the scenario's own investments would be worth at the end, at the return you assumed.", values: cash((o) => o.invested) });
   if (loans || invested) rows.push({ key: "net", label: "Cash and investments, less loans, at the end", help: "Cash at the end plus money invested, less loans owed: one figure that treats paying off a loan and investing alike.", values: cash((o) => (loans && o.loanBalanceAtEnd === null ? null : endOf(o) + o.invested - (o.loanBalanceAtEnd ?? 0))) });
+  if (outcomes.some((o) => o.pay !== null)) {
+    rows.push(
+      { key: "take-home", label: "Take-home pay, a full year", help: "All jobs after each person's own tax, National Insurance and pension contributions, on this tax year's rules. Changes are shown as if they lasted all year.", values: cash((o) => o.pay?.takeHome ?? null) },
+      { key: "pay-tax", label: "Income tax and National Insurance, a full year", help: "On pay from all jobs.", values: cash((o) => o.pay?.taxAndNi ?? null) },
+      { key: "pension-added", label: "Paid into pensions, a full year", help: "Yours, your employer's and tax relief.", values: cash((o) => o.pay?.pensionAdded ?? null) },
+    );
+  }
+  if (outcomes.some((o) => o.retirement !== null)) {
+    rows.push(
+      { key: "retirement-shortfall", label: "Retirement: first year costs aren't covered", help: "The first tax year when income, cash, investments and pensions you can use don't pay for everything.", values: words((o) => (o.retirement === null ? null : (o.retirement.firstShortfall ?? "None"))) },
+      { key: "retirement-unpaid", label: "Retirement: costs not covered, in today's money", help: "Added up over the whole plan.", values: cash((o) => o.retirement?.shortfallToday ?? null) },
+      { key: "retirement-bridge", label: "Retirement: short before pensions start, in today's money", help: "What cash and investments can't cover between stopping work and the first pension.", values: cash((o) => o.retirement?.bridgeShort ?? null) },
+      { key: "retirement-left", label: "Retirement: money left at the end, in today's money", help: "Cash, investments and pension pots at the age you chose. Each column uses its own inflation rate.", values: cash((o) => o.retirement?.assetsAtEndToday ?? null) },
+    );
+  }
   return rows;
 }
 

@@ -578,7 +578,7 @@ export function packChanges(doc: WorkspaceDocument, pack: AssumptionPack, scenar
 
   for (const r of rowsOf("fx-change")) {
     const currency = r.currency as CurrencyCode;
-    if (!doc.fxRates.some((x) => x.from === currency || x.to === currency)) skip(r, `You have no exchange rate for ${currency} to move. Add one in Settings.`);
+    if (!doc.fxRates.some((x) => x.from === currency || x.to === currency)) skip(r, `You have no exchange rate for ${currency} to move. Add one in Reconciliation → Exchange rates.`);
     else if (changes.some((c) => c.kind === "fx" && c.currency === currency)) skip(r, "A scenario moves each currency once, so only the first is used.");
     else if (currency === doc.household.reportingCurrency) skip(r, `Your figures are in ${currency}.`);
     else changes.push({ kind: "fx", currency, percent: Number(r.value) });

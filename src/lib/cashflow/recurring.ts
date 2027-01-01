@@ -531,6 +531,8 @@ export function forgetSeries(doc: WorkspaceDocument, id: Id<"recurring">, now: D
   if (debt) throw new ChangeError(`It is the payment for "${debt.nickname}". Unlink it in Assets & debts → Mortgages first.`);
   const plan = doc.plannedItems.find((p) => p.replacesSeriesId === id);
   if (plan) throw new ChangeError(`"${plan.name}" in Goals & plans replaces it. Change that planned item first.`);
+  const job = doc.jobs.find((j) => j.seriesId === id);
+  if (job) throw new ChangeError(`It is the pay for "${job.name}". Unlink it in Pay & retirement first.`);
   return appendAudit({ ...doc, recurring: doc.recurring.filter((s) => s.id !== id) }, "recurring.removed", "A regular payment decision removed.", now);
 }
 

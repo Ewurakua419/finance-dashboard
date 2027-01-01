@@ -238,6 +238,19 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | Unsaved scenario edits stay on screen after locking | Locking removes the page's working copy | ✅ tested (`scenarios.spec.ts`) |
 | The new page contacting the network | No new dependencies; browser tests record every request and require none off the computer | ✅ tested (`scenarios.spec.ts`) |
 
+### Phase 10 additions: pay, tax, retirement and the check tools
+| Threat here | Control | Status |
+|---|---|---|
+| A hostile tax-year file: macros, formulas, zip bombs, huge files | The existing bounded readers (D61), a size limit, formulas refused and never run, every figure checked and previewed | ✅ tested (`years.test.ts`, `refusals.test.ts`) |
+| Out-of-date or made-up tax figures taken as official | Every year shows its source, date and status; a missing year uses the latest earlier one and says so; a blank figure is never guessed (D79) | ✅ tested (`years.test.ts`, `announced-tax-year.test.ts`) |
+| Tax identifiers stored by mistake | No field asks for a National Insurance number or tax reference, and the form says never to enter one | ✅ form wording; free text can't be fully checked |
+| Estimates taken as advice | Each page says it is an estimate, lists what is left out, ranks nothing and gives no odds | ✅ on screen |
+| A tampered v10 file injects bad pay, pension or tax records | Strict v10 validation (D84) | ✅ tested (`version10.test.ts`) |
+| The app contacts the network | Every browser test blocks and reports requests off the computer (D85) | ✅ tested (all browser tests) |
+| Another website uses the guided checks page to open programs or change answers | 127.0.0.1 only; Host, Origin and one-time code checked; a fixed list of things to open; strict CSP (D86) | ✅ tested (`guide-server.test.ts`) |
+| The results file reveals the tester | User folder, user name and computer name are removed; the page asks for no figures or names | ✅ tested for the folder; the tester's own notes can't be checked |
+| A zip carries private files to another computer | The zip holds only files git would track, and stops if it finds a workspace outside the test fixtures | ✅ stated rule; the contents were looked at |
+
 ## 4. Residual risks explained to the owner
 
 - An offline app cannot protect an unlocked session, a compromised Windows account or malware on the device.

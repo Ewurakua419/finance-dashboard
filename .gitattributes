@@ -1,0 +1,11 @@
+# The same bytes on every computer: tests compare files, and the build has a
+# fingerprint, so Windows must not turn line endings into CRLF.
+* text=auto eol=lf
+# cmd.exe needs CRLF.
+*.cmd text eol=crlf
+*.hfw binary
+*.png binary
+*.ico binary
+*.icns binary
+*.pdf binary
+*.xlsx binary

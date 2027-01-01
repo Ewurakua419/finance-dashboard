@@ -492,6 +492,8 @@ label.button:focus-within,
 }
 
 .table-wrap {
+  /* Hidden labels inside stay inside, instead of widening the page. */
+  position: relative;
   overflow-x: auto;
   margin: 0.5rem 0;
 }
@@ -854,6 +856,11 @@ ul.callout li + li {
   align-items: center;
 }
 
+.plans .field > label.checkbox > input {
+  flex: none;
+  width: auto;
+}
+
 .plans .field > label > textarea {
   width: 100%;
   font: inherit;
@@ -890,4 +897,86 @@ ul.callout li + li {
 
 .plans .callout > * + * {
   margin-top: 0.6rem;
+}
+
+/* ── Charts ───────────────────────────────────────────────────────────────
+ * Colours are checked for colour-blind separation as a stack on white
+ * (docs/phase-10-report.md). Each kind of money keeps its colour everywhere.
+ */
+.chart {
+  margin: 1rem 0;
+}
+
+.chart svg[role="img"] {
+  display: block;
+  width: 100%;
+  min-width: 42rem;
+  height: auto;
+}
+
+.chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin: 0.5rem 0;
+  padding: 0;
+  list-style: none;
+  color: var(--muted);
+}
+
+.chart-swatch {
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-right: 0.4rem;
+}
+
+.money-cash { fill: #257de0; }
+.money-investments { fill: #f47230; }
+.money-pensions { fill: #00b894; }
+.money-locked { fill: #f2a600; }
+.money-short { fill: #b42318; }
+
+.chart-grid {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.chart-reference {
+  stroke: var(--muted);
+  stroke-width: 1.5;
+  stroke-dasharray: 6 4;
+}
+
+.chart-text {
+  fill: var(--muted);
+  font-size: 12px;
+}
+
+.chart-strong {
+  fill: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.chart-dim {
+  opacity: 0.55;
+}
+
+.chart-tip rect:first-child {
+  fill: var(--surface);
+  stroke: var(--border);
+}
+
+.plans .num > .field-note,
+.plans .table-tight th {
+  white-space: normal;
+}
+
+.plans .table-tight th,
+.plans .table-tight td {
+  padding-inline: 0.35rem;
+}
+
+.plans .table-tight tbody th {
+  white-space: nowrap;
 }

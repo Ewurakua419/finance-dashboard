@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { hsbcCard, lloyds, templateStatement } from "../synthetic/household";
 import { installFakeFsa } from "./support/fake-fsa";
 
@@ -12,14 +12,8 @@ import { installFakeFsa } from "./support/fake-fsa";
 const PASS = "tulip canyon mortar velvet";
 test.describe.configure({ timeout: 90_000 });
 
-const offOrigin: string[] = [];
 
 async function start(page: Page) {
-  offOrigin.length = 0;
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (!["127.0.0.1", "localhost"].includes(url.hostname) && url.protocol !== "data:" && url.protocol !== "blob:") offOrigin.push(request.url());
-  });
   await page.addInitScript(installFakeFsa);
   await page.goto("/");
   await page.getByTestId("new-workspace").click();
@@ -32,10 +26,6 @@ async function start(page: Page) {
   await page.getByRole("link", { name: "Statements & accounts" }).first().click();
   await expect(page.getByTestId("statements-section")).toBeVisible();
 }
-
-test.afterEach(() => {
-  expect(offOrigin, "every request stays on this computer, exports included").toEqual([]);
-});
 
 const csv = (name: string, text: string) => ({ name, mimeType: "text/csv", buffer: Buffer.from(text) });
 const upload = (page: Page, ...files: ReturnType<typeof csv>[]) => page.getByTestId("statement-file-input").setInputFiles(files);

@@ -1,7 +1,20 @@
-import { readFileSync } from "node:fs";
+import { lstatSync, readFileSync, readlinkSync } from "node:fs";
 import type { NextConfig } from "next";
 
 const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { version: string };
+
+/**
+ * In iCloud Drive `out` is a link to a folder that isn't synced
+ * (scripts/icloud-nosync.mjs). Next.js deletes and recreates its output folder,
+ * which would delete the link, so give it the real folder. Everywhere else,
+ * including Windows, this is undefined and the output goes to ./out.
+ */
+function linkedOutput(): string | undefined {
+  const out = new URL("./out", import.meta.url);
+  const link = lstatSync(out, { throwIfNoEntry: false })?.isSymbolicLink();
+  return link ? readlinkSync(out) : undefined;
+}
+const exportDir = linkedOutput();
 
 /**
  * Static export only: the app is a set of local files served by the Tauri
@@ -10,6 +23,7 @@ const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), 
  */
 const nextConfig: NextConfig = {
   output: "export",
+  ...(exportDir === undefined ? {} : { distDir: exportDir }),
   trailingSlash: true,
   images: { unoptimized: true },
   poweredByHeader: false,

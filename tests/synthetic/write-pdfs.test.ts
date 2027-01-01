@@ -1,46 +1,37 @@
 /**
- * Writes the SYNTHETIC PDF statements used by the Windows checks (Phase 3)
- * into a folder, so they can be uploaded by hand: `npm run synthetic:pdfs`.
+ * Writes made-up files for checking by hand, so nothing has to be typed in:
+ *  - `npm run synthetic:pdfs`: the 12 PDF statements;
+ *  - the Windows checks (scripts/windows-checks.mjs): those, two CSV
+ *    statements, and a whole sample household to open.
  * Opt-in only; it does nothing in the normal test run.
  */
-import { mkdir, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { it } from "vitest";
-import type { LocalDate } from "../../src/lib/dates";
-import { statement } from "./csv-statements";
-import { foreignHeadingPdf, hsbcStyleCardPdf, hsbcStyleCurrentPdf, lloydsStylePages, lloydsStylePdf, nationwideStylePdf, otherIssuerCardPdf, scannedPdf, type CardSpec } from "./pdf-statements";
+import { hsbcCard, lloyds, templateStatement } from "./household";
+import { pdfSet } from "./pdf-set";
 
-const dir = process.env.SYNTHETIC_PDF_DIR;
+const pdfDir = process.env.SYNTHETIC_PDF_DIR;
+const checkDir = process.env.CHECK_FILES_DIR;
 
-it.runIf(Boolean(dir))("writes the synthetic PDF statements", async () => {
-  const out = dir ?? "";
+async function writePdfs(out: string) {
   await mkdir(out, { recursive: true });
-  const card: CardSpec = {
-    statementDate: "2026-01-15" as LocalDate,
-    dueDate: "2026-02-10" as LocalDate,
-    debitDate: "2026-02-10" as LocalDate,
-    previousBalance: 45_000,
-    directDebit: "full",
-    transactions: [
-      { received: "2025-12-17" as LocalDate, date: "2025-12-15" as LocalDate, description: "SYNTHETIC BOOKSHOP", amount: 1299 },
-      { received: "2025-12-20" as LocalDate, date: "2025-12-19" as LocalDate, description: "PAYMENT RECEIVED - THANK YOU", amount: -45_000 },
-      { received: "2026-01-05" as LocalDate, date: "2026-01-04" as LocalDate, description: "SYNTHETIC CAFE", amount: 450 },
-    ],
-  };
-  const march = statement({ seed: 501, transactionCount: 14 });
-  const files: [string, Uint8Array][] = [
-    ["01-lloyds-style-march.pdf", lloydsStylePdf(march, { wrapEvery: 4 })],
-    ["02-lloyds-style-closing-mismatch.pdf", lloydsStylePdf(statement({ seed: 502, transactionCount: 8, periodStart: "2026-04-01", periodEnd: "2026-04-30" }), { closingOffset: 1000 })],
-    ["03-hsbc-style-current.pdf", hsbcStyleCurrentPdf(statement({ seed: 503, transactionCount: 20 }), { splitEvery: 3 })],
-    ["04-card-full-balance.pdf", hsbcStyleCardPdf(card)],
-    ["05-other-issuer-card.pdf", otherIssuerCardPdf({ ...card, directDebit: null })],
-    ["06-other-bank.pdf", nationwideStylePdf(statement({ seed: 504, transactionCount: 10 }))],
-    ["07-unfamiliar-headings.pdf", foreignHeadingPdf(statement({ seed: 505, transactionCount: 8 }))],
-    ["08-password-SYNTHETIC-pw.pdf", lloydsStylePdf(statement({ seed: 506, transactionCount: 5, periodStart: "2026-05-01", periodEnd: "2026-05-31" }), {}, { password: "SYNTHETIC-pw" })],
-    ["09-scanned.pdf", await scannedPdf(lloydsStylePages(statement({ seed: 507, transactionCount: 10, periodStart: "2026-06-01", periodEnd: "2026-06-30" })))],
-    ["10-damaged.pdf", new TextEncoder().encode("%PDF-1.7\nSYNTHETIC damaged file")],
-    ["11-lloyds-style-march-copy.pdf", lloydsStylePdf(march, { wrapEvery: 4 })],
-    ["12-unfamiliar-headings-april.pdf", foreignHeadingPdf(statement({ seed: 508, transactionCount: 6, periodStart: "2026-04-01", periodEnd: "2026-04-30" }))],
-  ];
-  for (const [name, bytes] of files) await writeFile(join(out, name), bytes);
+  for (const [name, bytes] of await pdfSet()) await writeFile(join(out, name), bytes);
+}
+
+it.runIf(Boolean(pdfDir))("writes the synthetic PDF statements", () => writePdfs(pdfDir ?? ""), 60_000);
+
+it.runIf(Boolean(checkDir))("writes the files for the guided Windows checks", async () => {
+  const out = checkDir ?? "";
+  await writePdfs(out);
+  await writeFile(join(out, "card-statement.csv"), templateStatement(hsbcCard([
+    { date: "2026-03-03", description: "SYNTHETIC GROCER", out: "300.00" },
+    { date: "2026-03-09", description: "SYNTHETIC BOOKSHOP", out: "200.00" },
+    { date: "2026-04-11", description: "PAYMENT RECEIVED - THANK YOU", in: "500.00" },
+  ])));
+  await writeFile(join(out, "current-account.csv"), templateStatement(lloyds([
+    { date: "2026-04-01", description: "SYNTHETIC EMPLOYER SALARY", in: "2000.00" },
+    { date: "2026-04-10", description: "HSBC CREDIT CARD", out: "500.00", type: "DD" },
+  ])));
+  await copyFile(new URL("../fixtures/workspace-v10.hfw", import.meta.url), join(out, "sample-household.hfw"));
 }, 60_000);

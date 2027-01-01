@@ -42,7 +42,7 @@ import type { Id } from "../ids";
 import type { CurrencyCode } from "../money";
 
 export const WORKSPACE_SCHEMA = "household-finance/workspace";
-export const CURRENT_SCHEMA_VERSION = 9;
+export const CURRENT_SCHEMA_VERSION = 10;
 
 export const AUTO_LOCK_DEFAULT_MINUTES = 10;
 export const AUTO_LOCK_MIN_MINUTES = 1;
@@ -647,6 +647,12 @@ export type AuditAction =
   | "pack.removed"
   | "decision.saved"
   | "decision.removed"
+  | "pay.saved"
+  | "pay.removed"
+  | "retirement.saved"
+  | "retirement.removed"
+  | "tax-year.imported"
+  | "tax-year.removed"
   | "change.undone";
 
 export const AUDIT_ACTIONS: readonly AuditAction[] = [
@@ -712,6 +718,12 @@ export const AUDIT_ACTIONS: readonly AuditAction[] = [
   "pack.removed",
   "decision.saved",
   "decision.removed",
+  "pay.saved",
+  "pay.removed",
+  "retirement.saved",
+  "retirement.removed",
+  "tax-year.imported",
+  "tax-year.removed",
   "change.undone",
 ];
 
@@ -1366,9 +1378,17 @@ export type ScenarioChange =
   /** A different rate from a date. */
   | { readonly kind: "loan-rate"; readonly debtId: Id<"liability">; readonly from: LocalDate; readonly rate: string }
   /** Money invested instead, in the reporting currency, at a return the owner assumes. */
-  | { readonly kind: "invest"; readonly monthly: number; readonly lump: number; readonly from: LocalDate; readonly annualReturn: string };
+  | { readonly kind: "invest"; readonly monthly: number; readonly lump: number; readonly from: LocalDate; readonly annualReturn: string }
+  /** More gross pay put into pensions (PRD §11.4), in pounds sterling: part of each month's pay, part of each bonus between the dates, or both. */
+  | { readonly kind: "sacrifice"; readonly jobId: Id<"job">; readonly method: ExtraPensionMethod; readonly monthly: number; readonly bonus: number; readonly from: LocalDate; readonly until: LocalDate | null }
+  /** A different gross salary for a job from a date. */
+  | { readonly kind: "pay"; readonly jobId: Id<"job">; readonly annualSalary: number; readonly from: LocalDate }
+  /** When someone stops work, and any part-time stage before it. */
+  | { readonly kind: "retire"; readonly personId: Id<"person">; readonly workEnds: LocalDate; readonly reducedFrom: LocalDate | null; readonly reducedPercent: number }
+  /** Other retirement assumptions. Null keeps the plan's. */
+  | { readonly kind: "later-life"; readonly livingCosts: number | null; readonly investmentReturn: string | null; readonly pensionReturn: string | null; readonly untilAge: number | null };
 export type ScenarioChangeKind = ScenarioChange["kind"];
-export const SCENARIO_CHANGE_KINDS: readonly ScenarioChangeKind[] = ["inflation", "fx", "income", "everyday", "item", "planned", "goal", "allocation", "release", "overpay", "refinance", "loan-rate", "invest"];
+export const SCENARIO_CHANGE_KINDS: readonly ScenarioChangeKind[] = ["inflation", "fx", "income", "everyday", "item", "planned", "goal", "allocation", "release", "overpay", "refinance", "loan-rate", "invest", "sacrifice", "pay", "retire", "later-life"];
 
 /** The results kept with a saved scenario, in the reporting currency. */
 export interface ScenarioOutcome {
@@ -1392,6 +1412,31 @@ export interface ScenarioOutcome {
   readonly loanPayoff: LocalDate | null;
   /** What the scenario's own investments would be worth at the end, at the assumed return. */
   readonly invested: number;
+  /** Pay worked out for a full tax year, or null when no job has been entered (or its tax year has no figures). */
+  readonly pay: PayOutcome | null;
+  /** The retirement plan worked out, or null when there isn't one (or something it needs is missing). */
+  readonly retirement: RetirementOutcome | null;
+}
+
+/** Everyone's jobs added up after each person's own tax, for the tax year of `year`. */
+export interface PayOutcome {
+  /** e.g. "2026/27". */
+  readonly year: string;
+  readonly takeHome: number;
+  readonly taxAndNi: number;
+  /** Everything going into pensions: yours, your employer's and tax relief. */
+  readonly pensionAdded: number;
+}
+
+export interface RetirementOutcome {
+  /** The first tax year with costs nothing can pay for, or null. */
+  readonly firstShortfall: string | null;
+  /** All the unpaid costs, in today's money. */
+  readonly shortfallToday: number;
+  /** Cash, investments and pension pots at the end, in today's money. */
+  readonly assetsAtEndToday: number;
+  /** Cash and investments short in the gap before pensions can be used, in today's money. */
+  readonly bridgeShort: number;
 }
 
 /** What a saved version was worked out from, so results on different bases are never mixed up silently. */
@@ -1524,6 +1569,7 @@ export interface PlanSnapshot {
   readonly allocations: readonly Allocation[];
   readonly plannedItems: readonly PlannedItem[];
   readonly earmarks: readonly Earmark[];
+  readonly retirement: RetirementPlan | null;
 }
 
 export const MAX_SCENARIOS = 200;
@@ -1540,6 +1586,274 @@ export const MAX_SHIFT_MONTHS = 240;
 /** An annual return a scenario may assume: like PERCENT_TEXT, but it can be a loss (more than −100). */
 export const RETURN_TEXT = /^-?(0|[1-9]\d{0,2})(\.\d{1,4})?$/;
 export const PACK_VALUE_TEXT = /^-?(0|[1-9]\d{0,8})(\.\d{1,6})?$/;
+
+// ── Pay, tax and retirement (PRD §11.3, §11.4 and §11.7, data version 10) ───
+
+export type PayFrequency = "weekly" | "fortnightly" | "four-weekly" | "monthly";
+export const PAY_FREQUENCIES: readonly PayFrequency[] = ["monthly", "four-weekly", "fortnightly", "weekly"];
+/** National Insurance category letters the calculator covers. */
+export type NiCategory = "A" | "C" | "H" | "J" | "M";
+export const NI_CATEGORIES: readonly NiCategory[] = ["A", "C", "H", "J", "M"];
+export type StudentPlan = "1" | "2" | "4" | "5";
+export const STUDENT_PLANS: readonly StudentPlan[] = ["1", "2", "4", "5"];
+/** How employee contributions are taken: each is taxed differently. */
+export type PensionMethod = "none" | "sacrifice" | "net-pay" | "relief-at-source";
+export const PENSION_METHODS: readonly PensionMethod[] = ["none", "sacrifice", "net-pay", "relief-at-source"];
+/** Given up before tax through the employer, or paid from take-home pay into another pension with relief at source. */
+export type ExtraPensionMethod = "sacrifice" | "top-up";
+export const EXTRA_PENSION_METHODS: readonly ExtraPensionMethod[] = ["sacrifice", "top-up"];
+export type PensionablePay = "salary" | "salary-bonus" | "qualifying";
+export const PENSIONABLE_PAY: readonly PensionablePay[] = ["salary", "salary-bonus", "qualifying"];
+
+/** The pension terms of one job, as the owner confirmed them with the employer. */
+export interface JobPension {
+  readonly method: PensionMethod;
+  /** Percent of pensionable pay. */
+  readonly employeePercent: string;
+  readonly employerPercent: string;
+  /** The employer matches extra contributions until it pays this much in all, or null when it doesn't. */
+  readonly matchUpTo: string | null;
+  /** Share of a bonus paid into the pension, on top of the percentages. */
+  readonly bonusPercent: string;
+  readonly pensionable: PensionablePay;
+  /** Share of the National Insurance the employer saves from salary sacrifice that it adds to the pension. */
+  readonly niSharePercent: string;
+  /** The pension in Assets & debts the money goes into, or null. */
+  readonly assetId: Id<"asset"> | null;
+}
+
+/** One UK job. Amounts are in pounds sterling, before tax, for a year. */
+export interface Job {
+  readonly id: Id<"job">;
+  readonly personId: Id<"person">;
+  readonly name: string;
+  readonly annualSalary: number;
+  readonly frequency: PayFrequency;
+  /** A yearly bonus, or 0. */
+  readonly bonus: number;
+  /** 1–12, or null without a bonus. */
+  readonly bonusMonth: number | null;
+  readonly niCategory: NiCategory;
+  readonly studentPlan: StudentPlan | null;
+  readonly postgraduateLoan: boolean;
+  /** For the minimum wage check, e.g. "37.5"; null when not known. */
+  readonly weeklyHours: string | null;
+  /** Taxable benefits such as a company car or medical cover, a year. */
+  readonly benefits: number;
+  /** Other amounts taken from pay after tax, a year. */
+  readonly deductions: number;
+  readonly pension: JobPension;
+  /** The owner's own take-home figure for each pay day, used instead of the estimate when set. */
+  readonly ownTakeHome: number | null;
+  /** The confirmed regular income this job pays. */
+  readonly seriesId: Id<"recurring"> | null;
+  /** The employer's last date for changing contributions, or null. */
+  readonly deadline: LocalDate | null;
+  readonly note: string;
+  readonly createdAt: IsoInstant;
+  readonly updatedAt: IsoInstant;
+}
+
+export type TaxRegion = "ruk" | "scotland";
+export const TAX_REGIONS: readonly TaxRegion[] = ["ruk", "scotland"];
+
+/** What one person's tax depends on besides their jobs. At most one for each person. Pounds sterling. */
+export interface TaxProfile {
+  readonly personId: Id<"person">;
+  readonly region: TaxRegion;
+  /** "YYYY-MM"; enough for State Pension age and pension access. */
+  readonly birthMonth: string | null;
+  /** Other taxable income a year that isn't pay, pension, savings interest or dividends, e.g. rent after costs. */
+  readonly otherIncome: number;
+  /** The owner's own correction to the year's tax, from HMRC or an adviser: positive adds tax. */
+  readonly taxAdjustment: number;
+  /** Money has been taken flexibly from a pension, so the lower allowance applies. */
+  readonly flexibleAccess: boolean;
+  /** Paid into other money purchase pensions this tax year, with tax relief. */
+  readonly otherPensionInput: number;
+  /** The pension input amount of any final salary or career average pension this tax year. */
+  readonly dbInput: number;
+  /** Unused annual allowance from earlier tax years, from their own statements. Oldest first. */
+  readonly unusedAllowance: readonly { readonly year: string; readonly amount: number }[];
+  /** From the person's own State Pension forecast, in today's money. */
+  readonly statePensionWeekly: number | null;
+  /** When it starts, or null to use the official timetable for their birth month. */
+  readonly statePensionFrom: LocalDate | null;
+  /** Tax-free lump sums already taken from pensions. */
+  readonly lumpSumUsed: number;
+}
+
+export type PensionIncomeKind = "defined-benefit" | "annuity" | "overseas" | "other";
+export const PENSION_INCOME_KINDS: readonly PensionIncomeKind[] = ["defined-benefit", "annuity", "overseas", "other"];
+
+/** A pension or annuity that pays an income. Never also counted as a pot. */
+export interface PensionIncome {
+  readonly id: Id<"pensionIncome">;
+  readonly personId: Id<"person">;
+  readonly kind: PensionIncomeKind;
+  readonly name: string;
+  readonly currency: CurrencyCode;
+  readonly annualAmount: number;
+  /** A one-off tax-free amount paid when it starts. */
+  readonly lumpSum: number;
+  readonly priceBasis: PriceBasis;
+  readonly priceDate: LocalDate;
+  readonly inflation: InflationChoice;
+  readonly from: LocalDate;
+  readonly until: LocalDate | null;
+  readonly taxable: boolean;
+  /** Share that carries on to a partner. */
+  readonly survivorPercent: string;
+  /** The same pension in Assets & debts, left out as a pot so it isn't counted twice. */
+  readonly assetId: Id<"asset"> | null;
+  readonly note: string;
+  readonly createdAt: IsoInstant;
+  readonly updatedAt: IsoInstant;
+}
+
+/** Details of a pension pot in Assets & debts. Its value stays there. */
+export interface PensionPot {
+  readonly assetId: Id<"asset">;
+  readonly personId: Id<"person">;
+  /** The scheme's own date, or null for the normal minimum pension age. */
+  readonly accessDate: LocalDate | null;
+  readonly taxFreePercent: string;
+}
+
+export interface RetirementPerson {
+  readonly personId: Id<"person">;
+  /** The first day without work. */
+  readonly workEnds: LocalDate;
+  /** A part-time stage before that, or null. */
+  readonly reducedFrom: LocalDate | null;
+  /** Pay in the part-time stage, as a percentage of full pay. */
+  readonly reducedPercent: number;
+}
+
+export type LivingCostBasis = "plan" | "entered";
+export const LIVING_COST_BASES: readonly LivingCostBasis[] = ["plan", "entered"];
+export type DrawSource = "cash" | "investments" | "pensions";
+export const DRAW_SOURCES: readonly DrawSource[] = ["cash", "investments", "pensions"];
+export type TaxFreeChoice = "each" | "upfront";
+export const TAX_FREE_CHOICES: readonly TaxFreeChoice[] = ["each", "upfront"];
+
+export interface RetirementPlan {
+  readonly people: readonly RetirementPerson[];
+  /** Follow the plan until the youngest person is this old. Not a prediction. */
+  readonly untilAge: number;
+  /** Living costs once everyone has stopped work: as in the plan, or the owner's figure. */
+  readonly livingBasis: LivingCostBasis;
+  /** A year, in today's money of `livingCurrency`; null unless entered. Without mortgages, goals and planned costs. */
+  readonly essentialCosts: number | null;
+  readonly flexibleCosts: number | null;
+  readonly livingCurrency: CurrencyCode;
+  /** Assumed yearly growth after charges. */
+  readonly cashReturn: string;
+  readonly investmentReturn: string;
+  readonly pensionReturn: string;
+  readonly payGrowth: string;
+  /** Which money is used first. All three, in order. */
+  readonly drawOrder: readonly DrawSource[];
+  /** Cash kept back until everything else is used, in the reporting currency and today's money. */
+  readonly cashBuffer: number;
+  readonly taxFree: TaxFreeChoice;
+  /** The first tax year (its April) in which tax bands are assumed to rise with household inflation. */
+  readonly bandsGrowFrom: number;
+  /** One person's share of the couple's living costs, for the "one of you alone" test. */
+  readonly survivorCostsPercent: number;
+  /** The tests: illustrative and the owner's to change. */
+  readonly poorReturn: string;
+  readonly poorYears: number;
+  readonly extraInflation: string;
+  readonly updatedAt: IsoInstant;
+}
+
+/**
+ * Every figure a tax year needs, by name. Money is in pounds and rates are
+ * percentages. One list drives the built-in years, templates, exports and
+ * the reader (src/lib/tax/parameters.ts describes each one).
+ */
+export const TAX_KEYS = [
+  "personal-allowance",
+  "allowance-taper-from",
+  "uk-basic-rate",
+  "uk-basic-to",
+  "uk-higher-rate",
+  "uk-higher-to",
+  "uk-additional-rate",
+  "scot-starter-rate",
+  "scot-starter-to",
+  "scot-basic-rate",
+  "scot-basic-to",
+  "scot-intermediate-rate",
+  "scot-intermediate-to",
+  "scot-higher-rate",
+  "scot-higher-to",
+  "scot-advanced-rate",
+  "scot-advanced-to",
+  "scot-top-rate",
+  "ni-primary-week",
+  "ni-primary-month",
+  "ni-upper-week",
+  "ni-upper-month",
+  "ni-secondary-week",
+  "ni-secondary-month",
+  "ni-main-rate",
+  "ni-upper-rate",
+  "ni-deferment-rate",
+  "ni-employer-rate",
+  "student-1",
+  "student-2",
+  "student-4",
+  "student-5",
+  "student-postgraduate",
+  "student-rate",
+  "postgraduate-rate",
+  "annual-allowance",
+  "flexible-access-allowance",
+  "taper-threshold-income",
+  "taper-adjusted-income",
+  "taper-minimum",
+  "relief-minimum",
+  "lump-sum-allowance",
+  "qualifying-from",
+  "qualifying-to",
+  "minimum-wage",
+  "state-pension-week",
+  "sacrifice-ni-limit",
+  "pensions-tax-allowance",
+  "pensions-tax-allowance-income",
+] as const;
+export type TaxKey = (typeof TAX_KEYS)[number];
+
+export type TaxYearStatus = "official" | "announced" | "assumed";
+export const TAX_YEAR_STATUSES: readonly TaxYearStatus[] = ["official", "announced", "assumed"];
+
+/** A tax year's figures the owner imported. Used ahead of the built-in ones for that year. */
+export interface TaxYearFigures {
+  readonly id: Id<"taxYear">;
+  /** e.g. "2027/28". One set for each year: importing again replaces it. */
+  readonly year: string;
+  readonly status: TaxYearStatus;
+  readonly source: string;
+  readonly checkedOn: LocalDate | null;
+  readonly fileName: string;
+  readonly importedAt: IsoInstant;
+  /** Exact decimals as typed. A figure left blank in the file isn't listed: anything that needs it says so. */
+  readonly values: readonly { readonly key: TaxKey; readonly value: string }[];
+}
+
+export const MAX_JOBS = 50;
+export const MAX_PENSION_INCOMES = 100;
+export const MAX_TAX_YEARS = 50;
+export const MAX_UNUSED_YEARS = 3;
+export const MIN_UNTIL_AGE = 60;
+export const MAX_UNTIL_AGE = 120;
+export const MAX_POOR_YEARS = 20;
+/** Pounds with up to 2 decimals, or a percentage with up to 4. */
+export const TAX_VALUE_TEXT = /^(0|[1-9]\d{0,8})(\.\d{1,4})?$/;
+/** "2026/27". */
+export const TAX_YEAR_TEXT = /^(20\d{2})\/(\d{2})$/;
 
 export const MAX_ASSETS = 1_000;
 export const MAX_LIABILITIES = 1_000;
@@ -1602,5 +1916,11 @@ export interface WorkspaceDocument {
   readonly assumptionPacks: readonly AssumptionPack[];
   readonly decisions: readonly Decision[];
   readonly planSnapshots: readonly PlanSnapshot[];
+  readonly jobs: readonly Job[];
+  readonly taxProfiles: readonly TaxProfile[];
+  readonly pensionIncomes: readonly PensionIncome[];
+  readonly pensionPots: readonly PensionPot[];
+  readonly retirement: RetirementPlan | null;
+  readonly taxYears: readonly TaxYearFigures[];
   readonly audit: readonly AuditEntry[];
 }

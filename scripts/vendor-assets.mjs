@@ -62,7 +62,10 @@ async function plan() {
 }
 
 async function main() {
-  await rm(OUT, { recursive: true, force: true });
+  // Empty the folder rather than replace it: in iCloud Drive it is a link to a
+  // folder that isn't synced (scripts/icloud-nosync.mjs).
+  await mkdir(OUT, { recursive: true });
+  for (const name of await readdir(OUT)) await rm(join(OUT, name), { recursive: true, force: true });
   const manifest = { generatedBy: "scripts/vendor-assets.mjs", note: "Generated; do not edit or commit.", packages: {}, files: [] };
   for (const [pkg, from, to, patch] of await plan()) {
     manifest.packages[pkg] ??= await pkgVersion(pkg);

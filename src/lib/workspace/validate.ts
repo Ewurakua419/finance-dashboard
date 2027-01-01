@@ -250,6 +250,50 @@ import {
   type ScenarioOutcome,
   type ScenarioStatus,
   type ScenarioVersion,
+  DRAW_SOURCES,
+  EXTRA_PENSION_METHODS,
+  LIVING_COST_BASES,
+  MAX_JOBS,
+  MAX_PENSION_INCOMES,
+  MAX_POOR_YEARS,
+  MAX_TAX_YEARS,
+  MAX_UNTIL_AGE,
+  MAX_UNUSED_YEARS,
+  MIN_UNTIL_AGE,
+  NI_CATEGORIES,
+  PAY_FREQUENCIES,
+  PENSION_INCOME_KINDS,
+  PENSION_METHODS,
+  PENSIONABLE_PAY,
+  STUDENT_PLANS,
+  TAX_FREE_CHOICES,
+  TAX_KEYS,
+  TAX_REGIONS,
+  TAX_VALUE_TEXT,
+  TAX_YEAR_STATUSES,
+  TAX_YEAR_TEXT,
+  type DrawSource,
+  type ExtraPensionMethod,
+  type Job,
+  type LivingCostBasis,
+  type NiCategory,
+  type PayFrequency,
+  type PayOutcome,
+  type PensionablePay,
+  type PensionIncome,
+  type PensionIncomeKind,
+  type PensionMethod,
+  type PensionPot,
+  type RetirementOutcome,
+  type RetirementPerson,
+  type RetirementPlan,
+  type StudentPlan,
+  type TaxFreeChoice,
+  type TaxKey,
+  type TaxProfile,
+  type TaxRegion,
+  type TaxYearFigures,
+  type TaxYearStatus,
 } from "./schema";
 
 export class InvalidWorkspaceContentError extends Error {
@@ -1771,6 +1815,31 @@ function scenarioChange(value: unknown, path: string): ScenarioChange {
       if (monthly === 0 && lump === 0) fail(path, "needs a monthly amount or a lump sum");
       return { kind, monthly, lump, from: date(o.from, `${path}.from`), annualReturn: returnText(o.annualReturn, `${path}.annualReturn`) };
     }
+    case "sacrifice": {
+      const o = read("jobId", "method", "monthly", "bonus", "from", "until");
+      const monthly = nonNegativeMinor(o.monthly, `${path}.monthly`);
+      const bonus = nonNegativeMinor(o.bonus, `${path}.bonus`);
+      if (monthly === 0 && bonus === 0) fail(path, "needs a monthly amount or a bonus");
+      return { kind, jobId: id("job", o.jobId, `${path}.jobId`), method: oneOf<ExtraPensionMethod>(o.method, `${path}.method`, EXTRA_PENSION_METHODS), monthly, bonus, ...dateRange(o.from, o.until, path) };
+    }
+    case "pay": {
+      const o = read("jobId", "annualSalary", "from");
+      return { kind, jobId: id("job", o.jobId, `${path}.jobId`), annualSalary: nonNegativeMinor(o.annualSalary, `${path}.annualSalary`), from: date(o.from, `${path}.from`) };
+    }
+    case "retire": {
+      const o = read("personId", "workEnds", "reducedFrom", "reducedPercent");
+      return { kind, ...retirementPerson({ personId: o.personId, workEnds: o.workEnds, reducedFrom: o.reducedFrom, reducedPercent: o.reducedPercent }, path) };
+    }
+    case "later-life": {
+      const o = read("livingCosts", "investmentReturn", "pensionReturn", "untilAge");
+      return {
+        kind,
+        livingCosts: optionalNonNegativeMinor(o.livingCosts, `${path}.livingCosts`),
+        investmentReturn: o.investmentReturn === null ? null : returnText(o.investmentReturn, `${path}.investmentReturn`),
+        pensionReturn: o.pensionReturn === null ? null : returnText(o.pensionReturn, `${path}.pensionReturn`),
+        untilAge: o.untilAge === null ? null : integer(o.untilAge, `${path}.untilAge`, MIN_UNTIL_AGE, MAX_UNTIL_AGE),
+      };
+    }
   }
 }
 
@@ -1780,7 +1849,7 @@ function yearMonth(value: unknown, path: string): string {
 }
 
 function scenarioOutcome(value: unknown, path: string): ScenarioOutcome {
-  const o = object(value, path, ["closings", "totalIn", "totalOut", "lowest", "lowestMonth", "firstShortfall", "endToday", "goalsStillNeeded", "loanInterest", "loanCharges", "loanBalanceAtEnd", "loanPayoff", "invested"]);
+  const o = object(value, path, ["closings", "totalIn", "totalOut", "lowest", "lowestMonth", "firstShortfall", "endToday", "goalsStillNeeded", "loanInterest", "loanCharges", "loanBalanceAtEnd", "loanPayoff", "invested", "pay", "retirement"]);
   const closings = array(o.closings, `${path}.closings`, MAX_HORIZON_MONTHS + 1).map((v, i) => minor(v, `${path}.closings[${i}]`));
   if (closings.length === 0) fail(`${path}.closings`, "needs at least one month");
   return {
@@ -1797,6 +1866,8 @@ function scenarioOutcome(value: unknown, path: string): ScenarioOutcome {
     loanBalanceAtEnd: optionalNonNegativeMinor(o.loanBalanceAtEnd, `${path}.loanBalanceAtEnd`),
     loanPayoff: optionalDate(o.loanPayoff, `${path}.loanPayoff`),
     invested: nonNegativeMinor(o.invested, `${path}.invested`),
+    pay: o.pay === null ? null : payOutcome(o.pay, `${path}.pay`),
+    retirement: o.retirement === null ? null : retirementOutcome(o.retirement, `${path}.retirement`),
   };
 }
 
@@ -1917,7 +1988,7 @@ function decisionRecord(value: unknown, path: string): Decision {
 }
 
 function planSnapshot(value: unknown, path: string): PlanSnapshot {
-  const o = object(value, path, ["id", "takenAt", "reason", "planning", "goals", "milestones", "allocations", "plannedItems", "earmarks"]);
+  const o = object(value, path, ["id", "takenAt", "reason", "planning", "goals", "milestones", "allocations", "plannedItems", "earmarks", "retirement"]);
   return {
     id: id("planSnapshot", o.id, `${path}.id`),
     takenAt: instant(o.takenAt, `${path}.takenAt`),
@@ -1928,7 +1999,234 @@ function planSnapshot(value: unknown, path: string): PlanSnapshot {
     allocations: array(o.allocations, `${path}.allocations`, MAX_ALLOCATIONS).map((a, i) => allocationRecord(a, `${path}.allocations[${i}]`)),
     plannedItems: array(o.plannedItems, `${path}.plannedItems`, MAX_PLANNED_ITEMS).map((p, i) => plannedItemRecord(p, `${path}.plannedItems[${i}]`)),
     earmarks: array(o.earmarks, `${path}.earmarks`, MAX_EARMARKS).map((e, i) => earmarkRecord(e, `${path}.earmarks[${i}]`)),
+    retirement: o.retirement === null ? null : retirementPlan(o.retirement, `${path}.retirement`),
   };
+}
+
+// ── Pay, tax and retirement (version 10) ────────────────────────────────────
+
+const HOURS_TEXT = /^(0|[1-9]\d{0,2})(\.\d{1,2})?$/;
+
+function taxYearLabel(value: unknown, path: string): string {
+  const m = typeof value === "string" ? TAX_YEAR_TEXT.exec(value) : null;
+  if (!m || Number(m[2]) !== (Number(m[1]) + 1) % 100) fail(path, "expected a tax year such as 2026/27");
+  return value as string;
+}
+
+/** A share from 0% to 100%. */
+function shareText(value: unknown, path: string): string {
+  const t = percentText(value, path);
+  if (Number(t) > 100) fail(path, "can't be more than 100%");
+  return t;
+}
+
+function payOutcome(value: unknown, path: string): PayOutcome {
+  const o = object(value, path, ["year", "takeHome", "taxAndNi", "pensionAdded"]);
+  return { year: taxYearLabel(o.year, `${path}.year`), takeHome: minor(o.takeHome, `${path}.takeHome`), taxAndNi: minor(o.taxAndNi, `${path}.taxAndNi`), pensionAdded: nonNegativeMinor(o.pensionAdded, `${path}.pensionAdded`) };
+}
+
+function retirementOutcome(value: unknown, path: string): RetirementOutcome {
+  const o = object(value, path, ["firstShortfall", "shortfallToday", "assetsAtEndToday", "bridgeShort"]);
+  return {
+    firstShortfall: o.firstShortfall === null ? null : taxYearLabel(o.firstShortfall, `${path}.firstShortfall`),
+    shortfallToday: nonNegativeMinor(o.shortfallToday, `${path}.shortfallToday`),
+    assetsAtEndToday: nonNegativeMinor(o.assetsAtEndToday, `${path}.assetsAtEndToday`),
+    bridgeShort: nonNegativeMinor(o.bridgeShort, `${path}.bridgeShort`),
+  };
+}
+
+function jobRecord(value: unknown, path: string): Job {
+  const o = object(value, path, ["id", "personId", "name", "annualSalary", "frequency", "bonus", "bonusMonth", "niCategory", "studentPlan", "postgraduateLoan", "weeklyHours", "benefits", "deductions", "pension", "ownTakeHome", "seriesId", "deadline", "note", "createdAt", "updatedAt"]);
+  const p = object(o.pension, `${path}.pension`, ["method", "employeePercent", "employerPercent", "matchUpTo", "bonusPercent", "pensionable", "niSharePercent", "assetId"]);
+  const bonus = nonNegativeMinor(o.bonus, `${path}.bonus`);
+  const bonusMonth = o.bonusMonth === null ? null : integer(o.bonusMonth, `${path}.bonusMonth`, 1, 12);
+  if (bonus > 0 !== (bonusMonth !== null)) fail(`${path}.bonusMonth`, "goes with a bonus");
+  if (o.weeklyHours !== null && (typeof o.weeklyHours !== "string" || !HOURS_TEXT.test(o.weeklyHours) || Number(o.weeklyHours) === 0 || Number(o.weeklyHours) > 168)) fail(`${path}.weeklyHours`, "expected hours a week");
+  return {
+    id: id("job", o.id, `${path}.id`),
+    personId: id("person", o.personId, `${path}.personId`),
+    name: plainNote(o.name, `${path}.name`, false),
+    annualSalary: nonNegativeMinor(o.annualSalary, `${path}.annualSalary`),
+    frequency: oneOf<PayFrequency>(o.frequency, `${path}.frequency`, PAY_FREQUENCIES),
+    bonus,
+    bonusMonth,
+    niCategory: oneOf<NiCategory>(o.niCategory, `${path}.niCategory`, NI_CATEGORIES),
+    studentPlan: o.studentPlan === null ? null : oneOf<StudentPlan>(o.studentPlan, `${path}.studentPlan`, STUDENT_PLANS),
+    postgraduateLoan: bool(o.postgraduateLoan, `${path}.postgraduateLoan`),
+    weeklyHours: o.weeklyHours as string | null,
+    benefits: nonNegativeMinor(o.benefits, `${path}.benefits`),
+    deductions: nonNegativeMinor(o.deductions, `${path}.deductions`),
+    pension: {
+      method: oneOf<PensionMethod>(p.method, `${path}.pension.method`, PENSION_METHODS),
+      employeePercent: shareText(p.employeePercent, `${path}.pension.employeePercent`),
+      employerPercent: shareText(p.employerPercent, `${path}.pension.employerPercent`),
+      matchUpTo: p.matchUpTo === null ? null : shareText(p.matchUpTo, `${path}.pension.matchUpTo`),
+      bonusPercent: shareText(p.bonusPercent, `${path}.pension.bonusPercent`),
+      pensionable: oneOf<PensionablePay>(p.pensionable, `${path}.pension.pensionable`, PENSIONABLE_PAY),
+      niSharePercent: shareText(p.niSharePercent, `${path}.pension.niSharePercent`),
+      assetId: optionalId("asset", p.assetId, `${path}.pension.assetId`),
+    },
+    ownTakeHome: optionalNonNegativeMinor(o.ownTakeHome, `${path}.ownTakeHome`),
+    seriesId: optionalId("recurring", o.seriesId, `${path}.seriesId`),
+    deadline: optionalDate(o.deadline, `${path}.deadline`),
+    note: plainNote(o.note, `${path}.note`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+    updatedAt: instant(o.updatedAt, `${path}.updatedAt`),
+  };
+}
+
+function taxProfile(value: unknown, path: string): TaxProfile {
+  const o = object(value, path, ["personId", "region", "birthMonth", "otherIncome", "taxAdjustment", "flexibleAccess", "otherPensionInput", "dbInput", "unusedAllowance", "statePensionWeekly", "statePensionFrom", "lumpSumUsed"]);
+  const unusedAllowance = array(o.unusedAllowance, `${path}.unusedAllowance`, MAX_UNUSED_YEARS).map((v, i) => {
+    const u = object(v, `${path}.unusedAllowance[${i}]`, ["year", "amount"]);
+    return { year: taxYearLabel(u.year, `${path}.unusedAllowance[${i}].year`), amount: nonNegativeMinor(u.amount, `${path}.unusedAllowance[${i}].amount`) };
+  });
+  if (unusedAllowance.some((u, i) => i > 0 && u.year <= (unusedAllowance[i - 1] as { year: string }).year)) fail(`${path}.unusedAllowance`, "years must be in order, each once");
+  return {
+    personId: id("person", o.personId, `${path}.personId`),
+    region: oneOf<TaxRegion>(o.region, `${path}.region`, TAX_REGIONS),
+    birthMonth: o.birthMonth === null ? null : yearMonth(o.birthMonth, `${path}.birthMonth`),
+    otherIncome: nonNegativeMinor(o.otherIncome, `${path}.otherIncome`),
+    taxAdjustment: minor(o.taxAdjustment, `${path}.taxAdjustment`),
+    flexibleAccess: bool(o.flexibleAccess, `${path}.flexibleAccess`),
+    otherPensionInput: nonNegativeMinor(o.otherPensionInput, `${path}.otherPensionInput`),
+    dbInput: nonNegativeMinor(o.dbInput, `${path}.dbInput`),
+    unusedAllowance,
+    statePensionWeekly: optionalNonNegativeMinor(o.statePensionWeekly, `${path}.statePensionWeekly`),
+    statePensionFrom: optionalDate(o.statePensionFrom, `${path}.statePensionFrom`),
+    lumpSumUsed: nonNegativeMinor(o.lumpSumUsed, `${path}.lumpSumUsed`),
+  };
+}
+
+function pensionIncome(value: unknown, path: string): PensionIncome {
+  const o = object(value, path, ["id", "personId", "kind", "name", "currency", "annualAmount", "lumpSum", "priceBasis", "priceDate", "inflation", "from", "until", "taxable", "survivorPercent", "assetId", "note", "createdAt", "updatedAt"]);
+  return {
+    id: id("pensionIncome", o.id, `${path}.id`),
+    personId: id("person", o.personId, `${path}.personId`),
+    kind: oneOf<PensionIncomeKind>(o.kind, `${path}.kind`, PENSION_INCOME_KINDS),
+    name: plainNote(o.name, `${path}.name`, false),
+    currency: currency(o.currency, `${path}.currency`),
+    annualAmount: nonNegativeMinor(o.annualAmount, `${path}.annualAmount`),
+    lumpSum: nonNegativeMinor(o.lumpSum, `${path}.lumpSum`),
+    priceBasis: oneOf<PriceBasis>(o.priceBasis, `${path}.priceBasis`, PRICE_BASES),
+    priceDate: date(o.priceDate, `${path}.priceDate`),
+    inflation: inflationChoice(o.inflation, `${path}.inflation`),
+    ...dateRange(o.from, o.until, path),
+    taxable: bool(o.taxable, `${path}.taxable`),
+    survivorPercent: shareText(o.survivorPercent, `${path}.survivorPercent`),
+    assetId: optionalId("asset", o.assetId, `${path}.assetId`),
+    note: plainNote(o.note, `${path}.note`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+    updatedAt: instant(o.updatedAt, `${path}.updatedAt`),
+  };
+}
+
+function pensionPot(value: unknown, path: string): PensionPot {
+  const o = object(value, path, ["assetId", "personId", "accessDate", "taxFreePercent"]);
+  return { assetId: id("asset", o.assetId, `${path}.assetId`), personId: id("person", o.personId, `${path}.personId`), accessDate: optionalDate(o.accessDate, `${path}.accessDate`), taxFreePercent: shareText(o.taxFreePercent, `${path}.taxFreePercent`) };
+}
+
+function retirementPerson(value: unknown, path: string): RetirementPerson {
+  const o = object(value, path, ["personId", "workEnds", "reducedFrom", "reducedPercent"]);
+  const workEnds = date(o.workEnds, `${path}.workEnds`);
+  const reducedFrom = optionalDate(o.reducedFrom, `${path}.reducedFrom`);
+  if (reducedFrom !== null && reducedFrom >= workEnds) fail(`${path}.reducedFrom`, "is before work ends");
+  const reducedPercent = integer(o.reducedPercent, `${path}.reducedPercent`, 0, 100);
+  return { personId: id("person", o.personId, `${path}.personId`), workEnds, reducedFrom, reducedPercent };
+}
+
+function retirementPlan(value: unknown, path: string): RetirementPlan {
+  const o = object(value, path, ["people", "untilAge", "livingBasis", "essentialCosts", "flexibleCosts", "livingCurrency", "cashReturn", "investmentReturn", "pensionReturn", "payGrowth", "drawOrder", "cashBuffer", "taxFree", "bandsGrowFrom", "survivorCostsPercent", "poorReturn", "poorYears", "extraInflation", "updatedAt"]);
+  const people = array(o.people, `${path}.people`, MAX_PERSONS).map((p, i) => retirementPerson(p, `${path}.people[${i}]`));
+  if (people.length === 0) fail(`${path}.people`, "needs at least one person");
+  if (new Set(people.map((p) => p.personId)).size !== people.length) fail(`${path}.people`, "lists a person twice");
+  const livingBasis = oneOf<LivingCostBasis>(o.livingBasis, `${path}.livingBasis`, LIVING_COST_BASES);
+  const essentialCosts = optionalNonNegativeMinor(o.essentialCosts, `${path}.essentialCosts`);
+  const flexibleCosts = optionalNonNegativeMinor(o.flexibleCosts, `${path}.flexibleCosts`);
+  if ((livingBasis === "entered") !== (essentialCosts !== null) || (essentialCosts === null) !== (flexibleCosts === null)) fail(`${path}.essentialCosts`, "is given only with the owner's own figure");
+  const drawOrder = array(o.drawOrder, `${path}.drawOrder`, DRAW_SOURCES.length).map((d, i) => oneOf<DrawSource>(d, `${path}.drawOrder[${i}]`, DRAW_SOURCES));
+  if (new Set(drawOrder).size !== DRAW_SOURCES.length) fail(`${path}.drawOrder`, "lists each kind of money once");
+  return {
+    people,
+    untilAge: integer(o.untilAge, `${path}.untilAge`, MIN_UNTIL_AGE, MAX_UNTIL_AGE),
+    livingBasis,
+    essentialCosts,
+    flexibleCosts,
+    livingCurrency: currency(o.livingCurrency, `${path}.livingCurrency`),
+    cashReturn: returnText(o.cashReturn, `${path}.cashReturn`),
+    investmentReturn: returnText(o.investmentReturn, `${path}.investmentReturn`),
+    pensionReturn: returnText(o.pensionReturn, `${path}.pensionReturn`),
+    payGrowth: returnText(o.payGrowth, `${path}.payGrowth`),
+    drawOrder,
+    cashBuffer: nonNegativeMinor(o.cashBuffer, `${path}.cashBuffer`),
+    taxFree: oneOf<TaxFreeChoice>(o.taxFree, `${path}.taxFree`, TAX_FREE_CHOICES),
+    bandsGrowFrom: integer(o.bandsGrowFrom, `${path}.bandsGrowFrom`, 2025, 2200),
+    survivorCostsPercent: integer(o.survivorCostsPercent, `${path}.survivorCostsPercent`, 0, 100),
+    poorReturn: returnText(o.poorReturn, `${path}.poorReturn`),
+    poorYears: integer(o.poorYears, `${path}.poorYears`, 1, MAX_POOR_YEARS),
+    extraInflation: percentText(o.extraInflation, `${path}.extraInflation`),
+    updatedAt: instant(o.updatedAt, `${path}.updatedAt`),
+  };
+}
+
+function taxYearFigures(value: unknown, path: string): TaxYearFigures {
+  const o = object(value, path, ["id", "year", "status", "source", "checkedOn", "fileName", "importedAt", "values"]);
+  const values = array(o.values, `${path}.values`, TAX_KEYS.length).map((v, i) => {
+    const q = object(v, `${path}.values[${i}]`, ["key", "value"]);
+    if (typeof q.value !== "string" || !TAX_VALUE_TEXT.test(q.value)) fail(`${path}.values[${i}].value`, "expected an exact number");
+    return { key: oneOf<TaxKey>(q.key, `${path}.values[${i}].key`, TAX_KEYS), value: q.value };
+  });
+  if (new Set(values.map((v) => v.key)).size !== values.length) fail(`${path}.values`, "lists a figure twice");
+  return {
+    id: id("taxYear", o.id, `${path}.id`),
+    year: taxYearLabel(o.year, `${path}.year`),
+    status: oneOf<TaxYearStatus>(o.status, `${path}.status`, TAX_YEAR_STATUSES),
+    source: text(o.source, `${path}.source`, DECISION_TEXT_MAX, true),
+    checkedOn: optionalDate(o.checkedOn, `${path}.checkedOn`),
+    fileName: text(o.fileName, `${path}.fileName`, FILE_NAME_MAX_LENGTH),
+    importedAt: instant(o.importedAt, `${path}.importedAt`),
+    values,
+  };
+}
+
+function checkPayRelations(doc: Omit<WorkspaceDocument, "audit">): void {
+  const persons = new Set<string>(doc.persons.map((p) => p.id));
+  const series = new Map(doc.recurring.map((r) => [r.id as string, r]));
+  const pensions = new Set<string>(doc.assets.filter((a) => a.type === "pension").map((a) => a.id));
+  const person = (v: string, path: string) => {
+    if (!persons.has(v)) fail(`${path}.personId`, "refers to a person who does not exist");
+  };
+  const pension = (v: string | null, path: string) => {
+    if (v !== null && !pensions.has(v)) fail(`${path}.assetId`, "refers to a pension that does not exist");
+  };
+  const linked = new Set<string>();
+  doc.jobs.forEach((j, i) => {
+    const path = `workspace.jobs[${i}]`;
+    person(j.personId, path);
+    pension(j.pension.assetId, `${path}.pension`);
+    if (j.seriesId === null) return;
+    if (series.get(j.seriesId)?.direction !== "in") fail(`${path}.seriesId`, "refers to regular income that does not exist");
+    if (linked.has(j.seriesId)) fail(`${path}.seriesId`, "is already linked to another job");
+    linked.add(j.seriesId);
+  });
+  doc.taxProfiles.forEach((p, i) => person(p.personId, `workspace.taxProfiles[${i}]`));
+  if (new Set(doc.taxProfiles.map((p) => p.personId)).size !== doc.taxProfiles.length) fail("workspace.taxProfiles", "lists a person twice");
+  doc.pensionPots.forEach((p, i) => {
+    person(p.personId, `workspace.pensionPots[${i}]`);
+    pension(p.assetId, `workspace.pensionPots[${i}]`);
+  });
+  if (new Set(doc.pensionPots.map((p) => p.assetId)).size !== doc.pensionPots.length) fail("workspace.pensionPots", "lists a pension twice");
+  const paid = new Set<string>();
+  doc.pensionIncomes.forEach((p, i) => {
+    person(p.personId, `workspace.pensionIncomes[${i}]`);
+    pension(p.assetId, `workspace.pensionIncomes[${i}]`);
+    if (p.assetId === null) return;
+    if (doc.pensionPots.some((x) => x.assetId === p.assetId)) fail(`workspace.pensionIncomes[${i}].assetId`, "is also counted as a pot");
+    if (paid.has(p.assetId)) fail(`workspace.pensionIncomes[${i}].assetId`, "is already linked to another pension income");
+    paid.add(p.assetId);
+  });
+  doc.retirement?.people.forEach((p, i) => person(p.personId, `workspace.retirement.people[${i}]`));
+  if (new Set(doc.taxYears.map((t) => t.year)).size !== doc.taxYears.length) fail("workspace.taxYears", "the same tax year is recorded twice");
 }
 
 export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
@@ -1972,6 +2270,12 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     "assumptionPacks",
     "decisions",
     "planSnapshots",
+    "jobs",
+    "taxProfiles",
+    "pensionIncomes",
+    "pensionPots",
+    "retirement",
+    "taxYears",
     "audit",
   ]);
   if (o.schema !== WORKSPACE_SCHEMA) fail("workspace.schema", "not a Household Finance workspace");
@@ -2038,6 +2342,15 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
   unique(decisions, "workspace.decisions");
   unique(planSnapshots, "workspace.planSnapshots");
   if (new Set(assumptionPacks.map((p) => `${p.packKey}|${p.version}`)).size !== assumptionPacks.length) fail("workspace.assumptionPacks", "the same pack version is recorded twice");
+  const jobs = array(o.jobs, "workspace.jobs", MAX_JOBS).map((j, i) => jobRecord(j, `workspace.jobs[${i}]`));
+  const taxProfiles = array(o.taxProfiles, "workspace.taxProfiles", MAX_PERSONS).map((p, i) => taxProfile(p, `workspace.taxProfiles[${i}]`));
+  const pensionIncomes = array(o.pensionIncomes, "workspace.pensionIncomes", MAX_PENSION_INCOMES).map((p, i) => pensionIncome(p, `workspace.pensionIncomes[${i}]`));
+  const pensionPots = array(o.pensionPots, "workspace.pensionPots", MAX_ASSETS).map((p, i) => pensionPot(p, `workspace.pensionPots[${i}]`));
+  const retirement = o.retirement === null ? null : retirementPlan(o.retirement, "workspace.retirement");
+  const taxYears = array(o.taxYears, "workspace.taxYears", MAX_TAX_YEARS).map((t, i) => taxYearFigures(t, `workspace.taxYears[${i}]`));
+  unique(jobs, "workspace.jobs");
+  unique(pensionIncomes, "workspace.pensionIncomes");
+  unique(taxYears, "workspace.taxYears");
   const result = {
     schema: WORKSPACE_SCHEMA,
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -2078,10 +2391,17 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     assumptionPacks,
     decisions,
     planSnapshots,
+    jobs,
+    taxProfiles,
+    pensionIncomes,
+    pensionPots,
+    retirement,
+    taxYears,
     audit,
   } satisfies WorkspaceDocument;
   checkRelations(result);
   checkHoldingRelations(result);
   checkPlanningRelations(result);
+  checkPayRelations(result);
   return result;
 }

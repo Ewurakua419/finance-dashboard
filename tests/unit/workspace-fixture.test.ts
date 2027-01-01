@@ -52,6 +52,15 @@
  *    with this build, plus an imported assumption pack (switched on), a
  *    scenario started from it with two versions, an archived one, a decision
  *    record, and a scenario adopted into the plan with the old plan kept.
+ *    FROZEN since Phase 10. It must open through the v9 → v10 migration with
+ *    no jobs, pensions, retirement plan or tax figures of its own, and its
+ *    saved results saying they have no pay or retirement figures.
+ *  - workspace-v10.hfw: data version 10 (Phase 10): the Phase 9 content built
+ *    with this build, plus two jobs (one linked to the salary in the
+ *    statements, paying into a pension in Assets & debts), tax details for
+ *    two people, a pension pot, a final salary pension, a retirement plan,
+ *    the owner's own figures for a tax year, and a scenario with every kind
+ *    of pay and retirement change.
  *    CURRENT. To regenerate it (only when deliberately starting a new fixture
  *    generation, never to "fix" a failing test):
  *      UPDATE_WORKSPACE_FIXTURE=1 npx vitest run tests/unit/workspace-fixture.test.ts
@@ -79,8 +88,10 @@ import { decideSeries, saveTagRule, setChangeThreshold, setCoverAccount, setEsse
 import { addAsset, addDebtEvent, addEarmark, addPropertyWithMortgages, correctValue, effectiveValuations, holdingForAccount, setEarmarkStatus, setRates } from "@/lib/holdings";
 import { addPlannedItem, addMilestone, createGuidedPlan, addGoal, setAllocation, setPlanningSettings } from "@/lib/planning";
 import { savePdfLayout } from "@/lib/pdf";
+import { saveRetirementPlan } from "@/lib/retirement";
 import { addDecision, adoptScenario, importPack, packChanges, PACK_COLUMNS, readPack, saveScenario, scenarioContext, setPackEnabled, setScenarioStatus } from "@/lib/scenarios";
-import { CURRENT_SCHEMA_VERSION, createWorkspaceDocument, decodeDocument, encodeDocument, setAutoLockMinutes } from "@/lib/workspace";
+import { CURRENT_SCHEMA_VERSION, createWorkspaceDocument, decodeDocument, encodeDocument, setAutoLockMinutes, type WorkspaceDocument } from "@/lib/workspace";
+import { addJob, addPensionIncome, EMPTY_PROFILE, exportTaxYearCsv, importTaxYear, readTaxYear, savePensionPot, saveTaxProfile } from "@/lib/tax";
 import { layoutFromPreview, nodePdfReader } from "../support/pdf";
 import { statement } from "../synthetic/csv-statements";
 import { foreignHeadingPdf } from "../synthetic/pdf-statements";
@@ -96,6 +107,7 @@ const V6_PASSPHRASE = "SYNTHETIC fixture passphrase v6";
 const V7_PASSPHRASE = "SYNTHETIC fixture passphrase v7";
 const V8_PASSPHRASE = "SYNTHETIC fixture passphrase v8";
 const V9_PASSPHRASE = "SYNTHETIC fixture passphrase v9";
+const V10_PASSPHRASE = "SYNTHETIC fixture passphrase v10";
 
 async function open(name: string, passphrase: string) {
   const bytes = toBytes(await readFile(fixture(name)));
@@ -632,23 +644,20 @@ async function buildV9Document() {
   return addDecision(doc, { date: today, title: "SYNTHETIC car", options: ["SYNTHETIC car later", "Your plan"], decision: "adopted", choice: "SYNTHETIC car later", reason: "SYNTHETIC reason", uncertainties: "", action: "", reviewDate: d("2027-06-01"), result: "" }, T0).doc;
 }
 
-describe("committed v9 workspace fixture (current)", () => {
-  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v9 fixture", async () => {
-    const master = await deriveMasterKey(V9_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
-    await writeFile(fixture("workspace-v9.hfw"), await encryptWorkspace(encodeDocument(await buildV9Document()), master));
-  });
-
+describe("committed v9 workspace fixture (frozen)", () => {
   it("exists and has production key settings", async () => {
     expect(existsSync(fixture("workspace-v9.hfw"))).toBe(true);
     const { header } = await open("workspace-v9.hfw", V9_PASSPHRASE);
     expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
   });
 
-  it("opens with this build with its pack, scenario versions, decision and kept plan intact", async () => {
+  it("opens through the v9 → v10 upgrade with its pack, scenario versions, decision and kept plan intact", async () => {
     const { decoded } = await open("workspace-v9.hfw", V9_PASSPHRASE);
-    expect(decoded).toMatchObject({ fromVersion: 9, migrated: false });
-    expect(CURRENT_SCHEMA_VERSION).toBe(9);
+    expect(decoded).toMatchObject({ fromVersion: 9, migrated: true });
     const doc = decoded.document;
+    expect([doc.jobs, doc.taxProfiles, doc.pensionIncomes, doc.pensionPots, doc.taxYears, doc.retirement]).toEqual([[], [], [], [], [], null]);
+    expect(doc.scenarios[0]?.versions[0]?.outcome).toMatchObject({ pay: null, retirement: null });
+    expect(doc.planSnapshots[0]?.retirement).toBeNull();
     expect(doc.assumptionPacks).toEqual([expect.objectContaining({ packKey: "synthetic-outlook", version: "2027-01", enabled: true, fileName: "SYNTHETIC-pack.csv" })]);
     expect(doc.assumptionPacks[0]?.rows.map((r) => [r.measure, r.value])).toEqual([["household-inflation", "5"], ["fx-change", "10"], ["property-growth", "2"]]);
     const [cautious, later] = doc.scenarios;
@@ -662,6 +671,77 @@ describe("committed v9 workspace fixture (current)", () => {
     // Earlier content is still there.
     expect(doc.goals).toHaveLength(2);
     expect(doc.liabilities.find((l) => l.type === "mortgage")?.terms?.ratePeriods).toHaveLength(2);
+    expect(JSON.stringify(doc)).not.toContain("99990001");
+  });
+});
+
+/** The owner's own figures for a later year, as they'd come from the template. */
+async function ownYear(doc: WorkspaceDocument) {
+  const csv = exportTaxYearCsv(doc, "2026/27").replaceAll("2026/27", "2027/28");
+  return importTaxYear(doc, await readTaxYear(doc, utf8Encode(csv), "SYNTHETIC-tax-year.csv", "2026-12-26" as LocalDate), T0).doc;
+}
+
+/** Phase 10 additions on top of the Phase 9 content. */
+async function buildV10Document() {
+  let doc = await buildV9Document();
+  const d = (x: string) => x as LocalDate;
+  const today = d("2026-12-26");
+  const [a, b] = doc.persons;
+  const salary = doc.recurring.find((r) => r.direction === "in");
+  if (!a || !b) throw new Error("fixture setup failed: people");
+  doc = saveTaxProfile(doc, { ...EMPTY_PROFILE(a.id), birthMonth: "1975-04", statePensionWeekly: 23_000, otherIncome: 60_000 }, T0);
+  doc = saveTaxProfile(doc, { ...EMPTY_PROFILE(b.id), region: "scotland", birthMonth: "1978-11", unusedAllowance: [{ year: "2024/25", amount: 1_500_000 }], flexibleAccess: true }, T0);
+  const pot = addAsset(doc, { nickname: "SYNTHETIC workplace pension", provider: "", currency: "GBP", ownerIds: [a.id], accountId: null, inHousehold: true, status: "active", openedOn: null, closedOn: null, type: "pension", access: "locked", accessNote: "", allocation: [], noMortgage: false }, { date: d("2026-12-01"), amount: 15_000_000, source: "provider", note: "" }, T0);
+  doc = savePensionPot(pot.doc, { assetId: pot.asset.id, personId: a.id, accessDate: null, taxFreePercent: "25" }, T0);
+  const job = { frequency: "monthly" as const, bonus: 0, bonusMonth: null, niCategory: "A" as const, studentPlan: null, postgraduateLoan: false, weeklyHours: "37.5", benefits: 0, deductions: 0, ownTakeHome: null, seriesId: null, deadline: null, note: "" };
+  const main = addJob(doc, { ...job, personId: a.id, name: "SYNTHETIC main job", annualSalary: 5_200_000, bonus: 300_000, bonusMonth: 3, seriesId: salary?.id ?? null, deadline: d("2027-02-28"), pension: { method: "sacrifice", employeePercent: "5", employerPercent: "5", matchUpTo: "7", bonusPercent: "0", pensionable: "salary", niSharePercent: "50", assetId: pot.asset.id } }, T0);
+  doc = addJob(main.doc, { ...job, personId: b.id, name: "SYNTHETIC part-time job", annualSalary: 1_800_000, frequency: "weekly", studentPlan: "4", pension: { method: "relief-at-source", employeePercent: "5", employerPercent: "3", matchUpTo: null, bonusPercent: "0", pensionable: "qualifying", niSharePercent: "0", assetId: null } }, T0).doc;
+  doc = addPensionIncome(doc, { personId: b.id, kind: "defined-benefit", name: "SYNTHETIC final salary pension", currency: "GBP", annualAmount: 700_000, lumpSum: 0, priceBasis: "today", priceDate: d("2026-12-01"), inflation: { mode: "household", rate: null }, from: d("2043-12-01"), until: null, taxable: true, survivorPercent: "50", assetId: null, note: "" }, T0).doc;
+  doc = saveRetirementPlan(doc, { people: [{ personId: a.id, workEnds: d("2037-05-01"), reducedFrom: d("2035-05-01"), reducedPercent: 60 }, { personId: b.id, workEnds: d("2040-12-01"), reducedFrom: null, reducedPercent: 100 }], untilAge: 92, livingBasis: "entered", essentialCosts: 2_000_000, flexibleCosts: 800_000, livingCurrency: "GBP", cashReturn: "1.5", investmentReturn: "4", pensionReturn: "4", payGrowth: "3", drawOrder: ["cash", "investments", "pensions"], cashBuffer: 500_000, taxFree: "each", bandsGrowFrom: 2031, survivorCostsPercent: 70, poorReturn: "-10", poorYears: 3, extraInflation: "2" }, T0);
+  doc = await ownYear(doc);
+  return saveScenario(doc, { id: null, name: "SYNTHETIC stop sooner", note: "", packs: [], changes: [
+    { kind: "sacrifice", jobId: main.job.id, method: "sacrifice", monthly: 10_000, bonus: 50_000, from: d("2027-02-01"), until: null },
+    { kind: "pay", jobId: main.job.id, annualSalary: 5_500_000, from: d("2027-06-01") },
+    { kind: "retire", personId: a.id, workEnds: d("2035-05-01"), reducedFrom: null, reducedPercent: 100 },
+    { kind: "later-life", livingCosts: 2_500_000, investmentReturn: "3", pensionReturn: null, untilAge: 95 },
+  ] }, today, T0).doc;
+}
+
+describe("committed v10 workspace fixture (current)", () => {
+  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v10 fixture", async () => {
+    const master = await deriveMasterKey(V10_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
+    await writeFile(fixture("workspace-v10.hfw"), await encryptWorkspace(encodeDocument(await buildV10Document()), master));
+  });
+
+  it("exists and has production key settings", async () => {
+    expect(existsSync(fixture("workspace-v10.hfw"))).toBe(true);
+    const { header } = await open("workspace-v10.hfw", V10_PASSPHRASE);
+    expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
+  });
+
+  it("opens with this build with its jobs, pensions, retirement plan, tax figures and scenario intact", async () => {
+    const { decoded } = await open("workspace-v10.hfw", V10_PASSPHRASE);
+    expect(decoded).toMatchObject({ fromVersion: 10, migrated: false });
+    expect(CURRENT_SCHEMA_VERSION).toBe(10);
+    const doc = decoded.document;
+    const pot = doc.assets.find((x) => x.type === "pension");
+    expect(doc.jobs).toMatchObject([
+      { name: "SYNTHETIC main job", annualSalary: 5_200_000, bonusMonth: 3, pension: { method: "sacrifice", matchUpTo: "7", niSharePercent: "50", assetId: pot?.id } },
+      { name: "SYNTHETIC part-time job", frequency: "weekly", studentPlan: "4", pension: { method: "relief-at-source", pensionable: "qualifying" } },
+    ]);
+    expect(doc.taxProfiles.map((t) => [t.region, t.birthMonth, t.flexibleAccess])).toEqual([["ruk", "1975-04", false], ["scotland", "1978-11", true]]);
+    expect(doc.pensionPots).toEqual([{ assetId: pot?.id, personId: doc.persons[0]?.id, accessDate: null, taxFreePercent: "25" }]);
+    expect(doc.pensionIncomes).toMatchObject([{ annualAmount: 700_000, from: "2043-12-01", survivorPercent: "50" }]);
+    expect(doc.retirement).toMatchObject({ untilAge: 92, essentialCosts: 2_000_000, people: [{ workEnds: "2037-05-01", reducedPercent: 60 }, { workEnds: "2040-12-01" }] });
+    expect(doc.taxYears).toMatchObject([{ year: "2027/28", fileName: "SYNTHETIC-tax-year.csv" }]);
+    const sooner = doc.scenarios.find((x) => x.name === "SYNTHETIC stop sooner")?.versions[0];
+    expect(sooner?.changes.map((c) => c.kind)).toEqual(["sacrifice", "pay", "retire", "later-life"]);
+    expect(sooner?.outcome.pay?.year).toBe("2026/27");
+    expect(sooner?.outcome.retirement).not.toBeNull();
+    expect(sooner?.outcome.retirement).not.toEqual(sooner?.plan.retirement);
+    // Earlier content is still there.
+    expect(doc.scenarios).toHaveLength(3);
+    expect(doc.goals).toHaveLength(2);
     expect(JSON.stringify(doc)).not.toContain("99990001");
   });
 });

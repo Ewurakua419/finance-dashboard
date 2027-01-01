@@ -26,6 +26,9 @@
     "tauri": "tauri",
     "test:tz": "node scripts/test-timezones.mjs",
     "vendor": "node scripts/vendor-assets.mjs",
+    "checks": "node scripts/windows-checks.mjs",
+    "checks:guide": "node scripts/windows-checks.mjs --guide",
+    "zip:windows": "node scripts/make-windows-zip.mjs",
     "synthetic:pdfs": "node scripts/synthetic-pdfs.mjs"
   },
   "dependencies": {

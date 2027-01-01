@@ -31,6 +31,7 @@ import { effectiveValuations, positionAt, positionContext, schedule, type Positi
 import { formatMoney, money, toDecimalString, type CurrencyCode } from "../money";
 import type { Flexibility, Frequency, PlanFrequency, PlannedItem, PlanningSettings, WorkspaceDocument } from "../workspace/schema";
 import { convertOn, planOverview, type PlanOverview } from "./goals";
+import { partTimeTakeHome } from "../tax/timeline";
 import { futureCost, inTodaysMoney } from "./inflation";
 
 export type LineKind = "regular" | "mortgage" | "everyday" | "planned" | "goal-saving" | "goal-payment" | "unlinked-milestone" | "scenario";
@@ -241,6 +242,20 @@ export function forwardCashFlow(doc: WorkspaceDocument, input: ForecastInput): F
     if (name) warnings.push(`"${debt.nickname}" was paid off by ${formatUkDate(payoffDate)}, from its balance or schedule, so "${name}" isn't counted after that. If it isn't paid off, update its balance in Assets & debts.`);
   }
 
+  // Pay linked to a job stops, or drops to part-time, when the retirement plan says so.
+  const payStages = new Map<string, PercentChange[]>();
+  for (const job of doc.jobs) {
+    const stages = doc.retirement?.people.find((p) => p.personId === job.personId);
+    if (!stages || job.seriesId === null || (stages.reducedFrom ?? stages.workEnds) > end) continue;
+    const who = doc.persons.find((p) => p.id === job.personId)?.nickname ?? "";
+    payStages.set(job.seriesId, [
+      ...(stages.reducedFrom === null ? [] : [{ percent: partTimeTakeHome(doc, job, stages.reducedPercent, today) * 100 - 100, from: stages.reducedFrom, until: addDays(stages.workEnds, -1) }]),
+      { percent: -100, from: stages.workEnds, until: null },
+    ]);
+    if (stages.workEnds <= end) warnings.push(`${who}'s pay from "${job.name}" stops on ${formatUkDate(stages.workEnds)}, as in your retirement plan. Pensions and money taken from savings after that are in Pay & retirement, not here.`);
+    else warnings.push(`${who}'s pay from "${job.name}" drops to part-time on ${formatUkDate(stages.reducedFrom as LocalDate)}, as in your retirement plan.`);
+  }
+
   // ── Confirmed regular payments ──
   const counted = input.series.filter((s) => s.status === "confirmed");
   const unconfirmed = input.series.filter((s) => s.status === "detected").length;
@@ -297,7 +312,8 @@ export function forwardCashFlow(doc: WorkspaceDocument, input: ForecastInput): F
     }
     for (const date of datesFrom(s.latest.date, s.frequency, regularAfter, end)) {
       if (stopAt && date >= stopAt) break;
-      const changed = s.direction === "in" && adjust ? scaled(s.typical, date, adjust.income.filter((x) => x.seriesId === null || x.seriesId === s.seriesId)) : s.typical;
+      const incomeChanges = s.direction === "in" ? [...(adjust?.income.filter((x) => x.seriesId === null || x.seriesId === s.seriesId) ?? []), ...(s.seriesId ? (payStages.get(s.seriesId) ?? []) : [])] : [];
+      const changed = scaled(s.typical, date, incomeChanges);
       const amount = convert(changed, s.currency);
       if (amount === null) break;
       if (amount === 0) continue;
@@ -315,7 +331,7 @@ export function forwardCashFlow(doc: WorkspaceDocument, input: ForecastInput): F
     // One that takes over a regular payment also takes over its dates since the last statement.
     const after = adjust?.fromTomorrow.has(p.id) ? today : ((p.replacesSeriesId ? statementEnd.get(p.replacesSeriesId) : undefined) ?? plannedAfter);
     // A change to regular income also applies to planned repeating income, e.g. a new salary that replaces the old one.
-    const incomeChanges = p.direction === "in" && p.frequency !== "once" && !adjust?.added.has(p.id) ? (adjust?.income.filter((x) => x.seriesId === null || x.seriesId === p.replacesSeriesId) ?? []) : [];
+    const incomeChanges = p.direction === "in" && p.frequency !== "once" && !adjust?.added.has(p.id) ? [...(adjust?.income.filter((x) => x.seriesId === null || x.seriesId === p.replacesSeriesId) ?? []), ...(p.replacesSeriesId ? (payStages.get(p.replacesSeriesId) ?? []) : [])] : [];
     for (const date of datesFrom(p.start, p.frequency, after, p.end !== null && p.end < end ? p.end : end, true)) {
       const grown = futureCost(p.amount, p.priceDate, date, p.inflation, settings, p.priceBasis);
       const amount = convert(date > today ? scaled(grown, date, incomeChanges) : grown, p.currency);
@@ -399,7 +415,7 @@ export function forwardCashFlow(doc: WorkspaceDocument, input: ForecastInput): F
   const includeEveryday = settings.forecastBasis === "normal-month" && everydayMonthly !== null && everydayMonthly > 0;
   if (includeEveryday && settings.inflationRate === null) warnings.push("Household inflation isn't set, so everyday spending stays at today's prices. Set it in Assumptions.");
 
-  if (missingFx.size > 0) warnings.push(`No exchange rate from ${[...missingFx].sort().join(", ")} to ${currency}: those amounts are left out. Add a rate in Settings.`);
+  if (missingFx.size > 0) warnings.push(`No exchange rate from ${[...missingFx].sort().join(", ")} to ${currency}: those amounts are left out. Add a rate in Reconciliation → Exchange rates.`);
 
   // ── Months ──
   lines.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.name.localeCompare(b.name)));

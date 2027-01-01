@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="token" content="{{TOKEN}}">
+<title>Guided checks</title>
+<link rel="stylesheet" href="guide.css">
+<script src="guide.js" type="module"></script>
+</head>
+<body>
+<main>
+  <h1>Guided checks</h1>
+  <p>These need a person. Do each one, then choose Pass or Fail. Answers save as you go, so you can stop and come back.</p>
+  <p id="progress" role="status"></p>
+  <p class="actions">
+    <button type="button" data-open="files">Open the files to use</button>
+    <button type="button" data-open="results">Open the results folder</button>
+  </p>
+  <p class="note">Everything here is made up. Never write real figures, names or account numbers in a note.</p>
+  <p id="problem" role="alert"></p>
+  <details><summary>Automatic checks</summary><ul id="automatic"></ul></details>
+  <div id="steps"></div>
+  <h2>Finished?</h2>
+  <p>The results are saved in check-results, Windows-check-results.md. Or copy them here.</p>
+  <button type="button" id="copy">Copy the results</button>
+</main>
+</body>
+</html>

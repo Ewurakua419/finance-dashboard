@@ -449,6 +449,39 @@ Version 9 adds `scenarios`, `assumptionPacks`, `decisions` and `planSnapshots`. 
 
 `workspace-v8.hfw` is now frozen and opens through the migration. `workspace-v9.hfw` is the current fixture.
 
+### D79. Tax figures are data with a date and a source (§11.3, Phase 10)
+One list, `TAX_PARAMETERS`, drives the built-in years, templates, exports, guide and reader. 2025/26 and 2026/27 are built in. Any other year comes from a file the owner imports, which is used ahead of a built-in one. A year without figures uses the latest earlier year and always says so. A figure left blank throws `MissingFigureError` only when it is needed. Nothing is looked up online. Tax files use the existing bounded readers (D61) and refuse formulas.
+
+Rules already in law for later dates are applied by date: the State Pension age timetable, the minimum pension age of 57 from 06/04/2028, and the salary sacrifice limit from 06/04/2029.
+
+### D80. One pay engine, each adult on their own
+`personYear` works in pence. National Insurance and student loans are worked out pay day by pay day, as payroll does; income tax once on the whole year. People are added together only after their own tax. The pension method decides what is lowered: salary sacrifice before tax and National Insurance, net pay before tax only, relief at source after tax. `timeline.ts` handles pay that changes part-way through a year, and both scenarios and retirement use it.
+
+### D81. Pension choices start from the same gross pay
+`compareChoices` takes one slice of pay before tax and uses it five ways. Results are kept in separate columns (usable, debt paid off, in a pension after later tax), with a range for returns 2 points either way. Nothing is ranked.
+
+### D82. Retirement runs on the existing forecast
+`runRetirement` uses `forwardCashFlow` for bills, loans, goals and planned costs, and D80 for tax. It adds cash, investments and each pension pot. Money is drawn in the owner's order, never from a pension before its date, and with the tax on it found on that person's whole tax year. No balance goes below zero: what can't be paid is a shortfall with its year. Each test changes one thing. There are no random runs and no odds.
+
+Values stay in holdings. A `PensionPot` adds only whose it is and when it can be used. A pension that pays an income is never also a pot.
+
+### D83. Pay and retirement in scenarios
+Four change kinds are added: `sacrifice`, `pay`, `retire` and `later-life`. Adopting writes only to the retirement plan. Recorded pay isn't changed, and the review says so.
+
+### D84. Data version 10
+Version 10 adds `jobs`, `taxProfiles`, `pensionIncomes`, `pensionPots`, `retirement` and `taxYears`. Saved scenario results gain `pay` and `retirement`, null for older versions, which are never recalculated (D74). `workspace-v9.hfw` is now frozen and opens through the migration. `workspace-v10.hfw` is the current fixture.
+
+### D85. Every browser test stays on the computer
+All browser tests use `tests/e2e/support/test.ts`. It blocks any request outside the computer and fails the test if one is tried. Only the security-policy tests, which try on purpose, opt out. This replaces repeating each phase by hand with the network off; one guided check still does that for the Windows app.
+
+### D86. One place to run the Windows checks
+`RUN-CHECKS.cmd` starts `scripts/windows-checks.mjs`, which runs everything in installed Edge and Chrome, then opens a guided page for what needs a person. `tests/manual/windows-checks.json` maps every numbered check to a test or a guided step, and a unit test fails if one is left out. Results go to one file, with the user's folder, user name and computer name removed.
+
+The guided page is a small local server, used only for checking and never part of the app. It listens on 127.0.0.1 only, checks the Host, the Origin and a one-time code, and can open only a fixed list of things.
+
+### D87. Generated folders stay out of iCloud
+`node_modules`, `.next`, `out` and `public/vendor` are links to `.nosync` folders when the project is in iCloud Drive, because synced copies ("pdfjs 2") broke the build. `next.config.ts` follows the link for `out` only when it is one, so Windows and other folders are unaffected.
+
 ## Build pipeline
 
 `npm run build` runs:
@@ -459,7 +492,7 @@ Version 9 adds `scenarios`, `assumptionPacks`, `decisions` and `planSnapshots`. 
 3. `scripts/check-offline.mjs`: fails on any non-inert URL, off-origin attribute or source map; writes `artifacts/offline-check.json`
 4. `scripts/fingerprint.mjs`: SHA-256 of every file plus an overall fingerprint, written to `artifacts/build-manifest.json` and `artifacts/SHA256SUMS`
 
-Builds are reproducible: the Next.js build ID is fixed to `hf-<version>` (it is random by default), so the same source on the same machine gives the same fingerprint. `npm run build:repro` builds twice and fails if any file differs.
+Builds are reproducible: the Next.js build ID is fixed to `hf-<version>` (it is random by default), so the same source in the same folder on the same machine gives the same fingerprint. A different folder changes the module numbers Turbopack assigns, and so the fingerprint, but not what the app does. `npm run build:repro` builds twice and fails if any file differs.
 
 `npm run verify` runs the full chain: typecheck, lint, unit tests, build and browser tests.
 

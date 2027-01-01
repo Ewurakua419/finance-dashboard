@@ -257,6 +257,7 @@ function checkAsset(doc: WorkspaceDocument, input: AssetInput, self: Id<"asset">
   if (input.noMortgage && input.type !== "property") throw new ChangeError("Only a property can be marked as having no mortgage.");
   if (input.noMortgage && self && doc.liabilities.some((l) => l.propertyId === self)) throw new ChangeError("This property has a mortgage recorded. Remove the link first.");
   if (self && input.type !== "property" && doc.liabilities.some((l) => l.propertyId === self)) throw new ChangeError("A mortgage is secured on this property, so it must stay a property.");
+  if (self && input.type !== "pension" && (doc.pensionPots.some((p) => p.assetId === self) || doc.pensionIncomes.some((p) => p.assetId === self) || doc.jobs.some((j) => j.pension.assetId === self))) throw new ChangeError("Pay & retirement uses this pension, so it must stay a pension. Unlink it there first.");
   if (input.accountId) {
     const account = doc.accounts.find((a) => a.id === input.accountId);
     if (account && holdingTypeForAccount(account.type).side === "debt") throw new ChangeError("That account is a debt, not an asset.");
@@ -399,6 +400,10 @@ export function removeHolding(doc: WorkspaceDocument, id: HoldingId, now: Date =
       assets: doc.assets.filter((a) => a.id !== id),
       liabilities: doc.liabilities.filter((l) => l.id !== id).map((l) => (isAsset && l.propertyId === id ? { ...l, propertyId: null, updatedAt: iso(now) } : l)),
       valuations: doc.valuations.filter((v) => v.holdingId !== id),
+      // Pay and pension details that pointed at a removed pension stay, unlinked.
+      jobs: doc.jobs.map((j) => (j.pension.assetId === id ? { ...j, pension: { ...j.pension, assetId: null }, updatedAt: iso(now) } : j)),
+      pensionIncomes: doc.pensionIncomes.map((p) => (p.assetId === id ? { ...p, assetId: null, updatedAt: iso(now) } : p)),
+      pensionPots: doc.pensionPots.filter((p) => p.assetId !== id),
     },
     "holding.removed",
     isAsset ? "An asset and its value history removed." : "A debt and its balance history removed.",

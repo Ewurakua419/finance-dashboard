@@ -15,7 +15,10 @@ import { addMonths, endOfMonth, startOfMonth, type LocalDate } from "../dates";
 import { earlyRepaymentCharges, effectiveValuations, positionContext, schedule, type PositionContext, type Schedule } from "../holdings";
 import { convertOn, forwardCashFlow, futureValue, planningPatterns, planOverview, startingCashOn, type Forecast, type ForecastAdjustments, type LoanChanges } from "../planning";
 import type { StatementReconciliation } from "../reconcile";
-import type { Liability, ScenarioBasis, ScenarioChange, ScenarioOutcome, WorkspaceDocument } from "../workspace/schema";
+import { retirementOutcome, type RetirementContext } from "../retirement";
+import { ChangeError } from "../ledger/errors";
+import { householdPay, planShare, shareWithChanges, takeHomeLines } from "../tax";
+import { MAX_HORIZON_MONTHS, type Liability, type ScenarioBasis, type ScenarioChange, type ScenarioOutcome, type WorkspaceDocument } from "../workspace/schema";
 import { applyChanges, type AppliedScenario, type ChangeIssue, type InvestChange } from "./apply";
 
 /** Loans are followed for up to 50 years to find their payoff and interest. */
@@ -64,6 +67,20 @@ interface LoanRun {
   readonly debt: Liability;
   readonly schedule: Schedule;
   readonly charges: readonly { readonly date: LocalDate; readonly amount: number }[];
+}
+
+/** The difference in take-home pay, in the reporting currency. */
+function payLines(doc: WorkspaceDocument, applied: AppliedScenario, today: LocalDate, end: LocalDate): { lines: ForecastAdjustments["lines"]; notes: string[] } {
+  if (applied.pay.extra.length + applied.pay.salary.length === 0) return { lines: [], notes: [] };
+  const home = doc.household.reportingCurrency;
+  try {
+    const lines = takeHomeLines(doc, applied.pay, shareWithChanges(planShare(doc), applied.adjust.income), today, end).map((l) => ({ ...l, amount: convertOn(doc, l.amount, "GBP", home, today) }));
+    if (lines.some((l) => l.amount === null)) return { lines: [], notes: [`Changes to pay aren't in the cash figures: there's no exchange rate between GBP and ${home}.`] };
+    return { lines: lines as ForecastAdjustments["lines"][number][], notes: [] };
+  } catch (e) {
+    if (e instanceof ChangeError) return { lines: [], notes: [`Changes to pay aren't in the cash figures. ${e.message}`] };
+    throw e;
+  }
 }
 
 /** One loan followed to its payoff, with any early repayment charges. */
@@ -159,6 +176,8 @@ interface Run {
   readonly outcome: ScenarioOutcome;
   readonly applied: AppliedScenario;
   readonly loans: readonly LoanRun[];
+  readonly retirement: RetirementContext;
+  readonly notes: readonly string[];
 }
 
 type Base = Omit<ScenarioContext, "plan" | "planOutcome" | "basis" | "inForecast">;
@@ -172,15 +191,18 @@ function runChanges(plan: WorkspaceDocument, changes: readonly ScenarioChange[],
   const pot = investments(applied.invest, end);
   const freed = applied.cashDoc === plan ? 0 : startingCashOn(applied.cashDoc, today, ctx.position).amount - ctx.startingCash;
   const overview = planOverview(doc, today);
+  const pay = payLines(doc, applied, today, end);
+  const borrowed = loanLines(doc, adjust, loans, inForecast, today);
+  const startingCash = ctx.startingCash + freed;
   const forecast = forwardCashFlow(doc, {
     today,
-    startingCash: ctx.startingCash + freed,
+    startingCash,
     series: ctx.series,
     parts: ctx.parts,
     reconciliations: ctx.reconciliations,
     patterns: ctx.patterns,
     overview,
-    adjust: { ...adjust, lines: [...loanLines(doc, adjust, loans, inForecast, today), ...pot.lines] },
+    adjust: { ...adjust, lines: [...borrowed, ...pot.lines, ...pay.lines] },
   });
   const last = forecast.months.at(-1);
   const outcome: ScenarioOutcome = {
@@ -194,8 +216,22 @@ function runChanges(plan: WorkspaceDocument, changes: readonly ScenarioChange[],
     goalsStillNeeded: overview.total.stillNeeded,
     ...loanOutcome(doc, loans, today, end),
     invested: pot.invested,
+    pay: null,
+    retirement: null,
   };
-  return { forecast, outcome, applied, loans };
+  // Retirement works pay out for itself over the whole plan, so the take-home lines aren't passed on.
+  const retirement: RetirementContext = { today, series: ctx.series, parts: ctx.parts, reconciliations: ctx.reconciliations, patterns: ctx.patterns, position: ctx.position, startingCash, adjust: { ...adjust, lines: borrowed }, pay: applied.pay, investing: investing(applied.invest, today, doc) };
+  return { forecast, outcome, applied, loans, retirement, notes: pay.notes };
+}
+
+/** The scenario's own investing, for as long as the retirement plan runs. */
+function investing(invest: readonly InvestChange[], today: LocalDate, doc: WorkspaceDocument): ForecastAdjustments["lines"] {
+  return invest.length === 0 || !doc.retirement ? [] : investments(invest, endOfMonth(addMonths(today, MAX_HORIZON_MONTHS))).lines;
+}
+
+/** A run's results with pay and retirement added: only worked out for the plan and the finished scenario. */
+function complete(run: Run, today: LocalDate): ScenarioOutcome {
+  return { ...run.outcome, pay: householdPay(run.applied.doc, today, run.applied.pay), retirement: retirementOutcome(run.applied.doc, run.retirement) };
 }
 
 export function scenarioContext(doc: WorkspaceDocument, today: LocalDate): ScenarioContext {
@@ -211,7 +247,7 @@ export function scenarioContext(doc: WorkspaceDocument, today: LocalDate): Scena
   return {
     ...base,
     plan: plan.forecast,
-    planOutcome: plan.outcome,
+    planOutcome: complete(plan, today),
     basis: { date: today, startingCash, currency: doc.household.reportingCurrency, horizonMonths: doc.planning.horizonMonths },
     inForecast: new Set(plan.forecast.months.flatMap((m) => m.lines.filter((l) => l.kind === "mortgage" && l.sourceId !== null).map((l) => l.sourceId as string))),
   };
@@ -236,12 +272,15 @@ export function evaluateScenario(doc: WorkspaceDocument, changes: readonly Scena
     previous = o;
   }
   const forecast = run?.forecast ?? ctx.plan;
-  const notes: string[] = [...forecast.warnings];
+  const outcome = run ? complete(run, ctx.today) : ctx.planOutcome;
+  const notes: string[] = [...forecast.warnings, ...(run?.notes ?? [])];
+  if (changes.some((c) => c.kind === "sacrifice" || c.kind === "pay")) notes.push("Changes to pay are worked out from the jobs in Pay & retirement, on the tax rules in force. Check them with your employer.");
+  if (changes.some((c) => c.kind === "retire" || c.kind === "later-life")) notes.push("Cash here doesn't include money taken from investments or pensions. Look at the retirement rows, and Pay & retirement, for those.");
   for (const l of run?.loans ?? []) {
     if (l.schedule.stoppedReason && run?.applied.adjust.loans.has(l.debt.id)) notes.push(`"${l.debt.nickname}": ${l.schedule.stoppedReason} Its interest and payoff can't be worked out beyond that, so they aren't compared.`);
   }
   if (changes.some((c) => c.kind === "everyday") && !forecast.months.some((m) => m.lines.some((l) => l.kind === "everyday"))) notes.push("Everyday spending isn't in your forecast, so changing it has no effect. Turn it on in Goals & plans → Forward cash flow.");
   if (changes.some((c) => c.kind === "fx")) notes.push("An exchange rate change applies to future amounts. The foreign currency you hold today isn't revalued, so both start from the same cash.");
   if (changes.some((c) => c.kind === "invest")) notes.push("Investment growth is your assumption, not a forecast. Investments can fall, and the money may not be available when you need it.");
-  return { basis: ctx.basis, plan: ctx.planOutcome, outcome: run?.outcome ?? ctx.planOutcome, planForecast: ctx.plan, forecast, issues: run?.applied.issues ?? [], effects, notes: [...new Set(notes)] };
+  return { basis: ctx.basis, plan: ctx.planOutcome, outcome, planForecast: ctx.plan, forecast, issues: run?.applied.issues ?? [], effects, notes: [...new Set(notes)] };
 }

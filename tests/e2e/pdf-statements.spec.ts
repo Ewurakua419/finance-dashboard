@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { statement } from "../synthetic/csv-statements";
 import { foreignHeadingPdf, hsbcStyleCardPdf, lloydsStylePages, lloydsStylePdf, scannedPdf, type CardSpec } from "../synthetic/pdf-statements";
 import type { LocalDate } from "../../src/lib/dates";
@@ -14,14 +14,8 @@ import { installFakeFsa } from "./support/fake-fsa";
 const PASS = "tulip canyon mortar velvet";
 test.describe.configure({ timeout: 120_000 });
 
-const offOrigin: string[] = [];
 
 async function start(page: Page) {
-  offOrigin.length = 0;
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (!["127.0.0.1", "localhost"].includes(url.hostname) && url.protocol !== "data:" && url.protocol !== "blob:") offOrigin.push(request.url());
-  });
   await page.addInitScript(installFakeFsa);
   await page.goto("/");
   await page.getByTestId("new-workspace").click();
@@ -38,10 +32,6 @@ async function start(page: Page) {
 const pdf = (name: string, bytes: Uint8Array) => ({ name, mimeType: "application/pdf", buffer: Buffer.from(bytes) });
 const upload = (page: Page, ...files: ReturnType<typeof pdf>[]) => page.getByTestId("statement-file-input").setInputFiles(files);
 const results = (page: Page) => page.getByTestId("import-results");
-
-test.afterEach(() => {
-  expect(offOrigin, "every request stays on this computer").toEqual([]);
-});
 
 test("I-2A: a Lloyds-style PDF is read, the account is created and every check agrees", async ({ page }) => {
   await start(page);

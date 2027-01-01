@@ -185,7 +185,7 @@ describe("incomplete inputs", () => {
     const out = forwardCashFlow(base, { today: TODAY, startingCash: 0, series: f.series, parts: f.parts, reconciliations: f.reconciliations, patterns: [report, short, noRate], settings: NORMAL });
     expect(out.everydayMonthly).toBe(40_000);
     expect(out.warnings).toContain("Fewer than 3 complete months of statements in some currencies, so their everyday spending isn't included.");
-    expect(out.warnings).toContain("No exchange rate from USD to GBP: those amounts are left out. Add a rate in Settings.");
+    expect(out.warnings).toContain("No exchange rate from USD to GBP: those amounts are left out. Add a rate in Reconciliation → Exchange rates.");
     // Only currencies without enough history: nothing to use.
     const none = forwardCashFlow(base, { today: TODAY, startingCash: 0, series: f.series, parts: f.parts, reconciliations: f.reconciliations, patterns: [short], settings: NORMAL });
     expect(none.everydayMonthly).toBeNull();
@@ -264,7 +264,7 @@ describe("plans, goals and loans in the forecast", () => {
   it("leaves out amounts with no exchange rate, and says so; exports CSV", () => {
     const doc = addPlannedItem(setPlanningSettings(base, ENTERED, T0), plan({ currency: "USD", frequency: "quarterly", end: null }), T0).doc;
     const f = run(doc, doc.planning);
-    expect(f.warnings).toContain("No exchange rate from USD to GBP: those amounts are left out. Add a rate in Settings.");
+    expect(f.warnings).toContain("No exchange rate from USD to GBP: those amounts are left out. Add a rate in Reconciliation → Exchange rates.");
     expect(f.months.flatMap((m) => m.lines).some((l) => l.kind === "planned")).toBe(false);
     const csv = forecastCsv(f);
     const lines = csv.replace(/^\uFEFF/, "").trimEnd().split("\r\n");

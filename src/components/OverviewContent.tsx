@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState, type FormEvent } from "react";
 import { checkStatement, statementStatus, accountLabel, monthsWithTransactions } from "@/lib/ledger";
-import { endOfMonth, formatMonthLabel, localToday, monthKey, type DateRange, type LocalDate } from "@/lib/dates";
+import { addMonths, endOfMonth, formatMonthLabel, localToday, monthKey, type DateRange, type LocalDate } from "@/lib/dates";
 import {
   accountCashFlow,
   householdTotals,
@@ -19,6 +19,8 @@ import type { WorkspaceDocument } from "@/lib/workspace/schema";
 import { dataRange, monthlyReport } from "@/lib/cashflow";
 import { positionAt, positionContext } from "@/lib/holdings";
 import { forwardCashFlow, planningPatterns, planOverview, startingCashOn } from "@/lib/planning";
+import { retirementContext, retirementOutcome } from "@/lib/retirement";
+import { householdPay } from "@/lib/tax";
 import { isReviewDue } from "@/components/scenarios/working";
 import { fmt, useFlow } from "@/components/cashflow/common";
 import { MonthlyCards } from "@/components/cashflow/UseOfIncomeTab";
@@ -428,6 +430,35 @@ function PlansCard({ doc }: { doc: WorkspaceDocument }) {
   );
 }
 
+/** Take-home pay, whether the retirement plan is covered, and any pension deadline coming up (§11.3, §11.7). */
+function PayCard({ doc }: { doc: WorkspaceDocument }) {
+  const figures = useMemo(() => {
+    const today = localToday();
+    return { today, pay: householdPay(doc, today), retirement: doc.retirement ? retirementOutcome(doc, retirementContext(doc, today)) : null };
+  }, [doc]);
+  if (doc.jobs.length === 0 && !doc.retirement) return null;
+  const { today, pay, retirement } = figures;
+  const soon = doc.jobs.filter((j) => j.deadline !== null && j.deadline >= today && j.deadline <= addMonths(today, DEADLINE_MONTHS));
+  return (
+    <section className="card" aria-labelledby="pay-overview-heading" data-testid="overview-pay">
+      <h2 id="pay-overview-heading">Pay and retirement</h2>
+      <div className="totals-grid">
+        {pay && <Tile testId="overview-take-home" label="Take-home pay a year" value={formatMinor(pay.takeHome, "GBP")} note={`Estimated on ${pay.year} tax rules`} />}
+        {retirement && <Tile testId="overview-retirement" label="Retirement: first year not covered" value={retirement.firstShortfall ?? "None"} note="On your own assumptions" />}
+      </div>
+      <p>
+        <Link href="/pay/">Pay and tax</Link> · <Link href="/pay/#choices">Pension choices</Link> · <Link href="/pay/#retirement">Retirement</Link>
+      </p>
+      {soon.map((j) => (
+        <p className="callout" key={j.id} data-testid="overview-pension-deadline">
+          The deadline for changing pension contributions at &quot;{j.name}&quot; is {formatDate(j.deadline)}.
+        </p>
+      ))}
+    </section>
+  );
+}
+const DEADLINE_MONTHS = 3;
+
 export function OverviewContent() {
   const session = useSession();
 
@@ -453,6 +484,7 @@ export function OverviewContent() {
       {session.kind === "open" && <CashflowCard doc={session.document} />}
       {session.kind === "open" && <PositionCard doc={session.document} />}
       {session.kind === "open" && <PlansCard doc={session.document} />}
+      {session.kind === "open" && <PayCard doc={session.document} />}
     </>
   );
 }

@@ -228,8 +228,35 @@ export function migrateV8ToV9(document: Record<string, unknown>): Record<string,
   return { ...document, schemaVersion: 9, scenarios: [], assumptionPacks: [], decisions: [], planSnapshots: [] };
 }
 
+/**
+ * Version 9 → 10 (Phase 10): pay, tax and retirement start empty. Results
+ * saved with a scenario and kept copies of a plan say they have none, rather
+ * than being worked out again.
+ */
+export function migrateV9ToV10(document: Record<string, unknown>): Record<string, unknown> {
+  const none = { pay: null, retirement: null };
+  return {
+    ...document,
+    schemaVersion: 10,
+    scenarios: records(document.scenarios).map((s) => {
+      const versions = records((s as Record<string, unknown> | null)?.versions).map((v) => {
+        const { plan, outcome } = (v ?? {}) as Record<string, unknown>;
+        return withFields(v, { plan: withFields(plan, none), outcome: withFields(outcome, none) });
+      });
+      return withFields(s, { versions });
+    }),
+    planSnapshots: records(document.planSnapshots).map((p) => withFields(p, { retirement: null })),
+    jobs: [],
+    taxProfiles: [],
+    pensionIncomes: [],
+    pensionPots: [],
+    retirement: null,
+    taxYears: [],
+  };
+}
+
 /** Registry keyed by the version a migration upgrades FROM. */
-export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: migrateV2ToV3, 3: migrateV3ToV4, 4: migrateV4ToV5, 5: migrateV5ToV6, 6: migrateV6ToV7, 7: migrateV7ToV8, 8: migrateV8ToV9 };
+export const MIGRATIONS: Readonly<Record<number, Migration>> = { 1: migrateV1ToV2, 2: migrateV2ToV3, 3: migrateV3ToV4, 4: migrateV4ToV5, 5: migrateV5ToV6, 6: migrateV6ToV7, 7: migrateV7ToV8, 8: migrateV8ToV9, 9: migrateV9ToV10 };
 
 export class NewerWorkspaceError extends Error {
   constructor(readonly version: number) {

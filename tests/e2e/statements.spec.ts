@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { hsbcStyleCsv, lloydsStyleCsv, statement, templateCsv, unknownLayoutCsv } from "../synthetic/csv-statements";
 import { installFakeFsa } from "./support/fake-fsa";
 

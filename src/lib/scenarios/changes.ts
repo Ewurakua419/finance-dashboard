@@ -7,7 +7,8 @@
 import { formatUkDate, isLocalDate, type LocalDate } from "../dates";
 import { ChangeError } from "../ledger/errors";
 import { formatMoney, isCurrencyCode, money, type CurrencyCode } from "../money";
-import { MAX_CHANGE_PERCENT, MAX_INFLATION_PERIODS, MAX_SHIFT_MONTHS, PERCENT_TEXT, RETURN_TEXT, type ScenarioChange, type ScenarioChangeKind, type WorkspaceDocument } from "../workspace/schema";
+import { checkStages } from "../retirement/records";
+import { MAX_CHANGE_PERCENT, MAX_INFLATION_PERIODS, MAX_SHIFT_MONTHS, MAX_UNTIL_AGE, MIN_UNTIL_AGE, PERCENT_TEXT, RETURN_TEXT, type ScenarioChange, type ScenarioChangeKind, type WorkspaceDocument } from "../workspace/schema";
 
 export const CHANGE_LABELS: Record<ScenarioChangeKind, string> = {
   income: "Regular income goes up, down or stops",
@@ -23,6 +24,10 @@ export const CHANGE_LABELS: Record<ScenarioChangeKind, string> = {
   invest: "Invest money",
   inflation: "Household inflation is different",
   fx: "An exchange rate moves",
+  sacrifice: "More of your pay goes into a pension",
+  pay: "A salary changes",
+  retire: "Someone stops work at a different time",
+  "later-life": "Other retirement assumptions change",
 };
 
 const LONG_NUMBER = /\d{6,}/;
@@ -143,6 +148,30 @@ export function checkChange(doc: WorkspaceDocument, change: ScenarioChange): Sce
       if (change.monthly === 0 && change.lump === 0) throw new ChangeError("Enter an amount each month, a lump sum, or both.");
       date(change.from, "the date you start investing");
       return { ...change, annualReturn: percentText(change.annualReturn, "the assumed return", RETURN_TEXT) };
+    case "sacrifice":
+      if (!change.jobId) throw new ChangeError("Choose the job. Add it in Pay & retirement first.");
+      minor(change.monthly, "the pay given up each month", true);
+      minor(change.bonus, "the bonus given up", true);
+      if (change.monthly === 0 && change.bonus === 0) throw new ChangeError("Enter an amount of pay each month, part of a bonus, or both.");
+      range(change.from, change.until);
+      return change;
+    case "pay":
+      if (!change.jobId) throw new ChangeError("Choose the job. Add it in Pay & retirement first.");
+      date(change.from, "the date the salary changes");
+      minor(change.annualSalary, "the new salary before tax", true);
+      return change;
+    case "retire": {
+      if (!change.personId) throw new ChangeError("Choose the person. Set up your plan in Pay & retirement first.");
+      return { kind: "retire", ...checkStages(doc, { personId: change.personId, workEnds: change.workEnds, reducedFrom: change.reducedFrom, reducedPercent: change.reducedPercent }) };
+    }
+    case "later-life": {
+      if (change.livingCosts !== null) minor(change.livingCosts, "the living costs");
+      const investmentReturn = change.investmentReturn === null ? null : percentText(change.investmentReturn, "the return on investments", RETURN_TEXT);
+      const pensionReturn = change.pensionReturn === null ? null : percentText(change.pensionReturn, "the return on pensions", RETURN_TEXT);
+      if (change.untilAge !== null && (!Number.isInteger(change.untilAge) || change.untilAge < MIN_UNTIL_AGE || change.untilAge > MAX_UNTIL_AGE)) throw new ChangeError(`Follow the plan to an age from ${MIN_UNTIL_AGE} to ${MAX_UNTIL_AGE}.`);
+      if (change.livingCosts === null && investmentReturn === null && pensionReturn === null && change.untilAge === null) throw new ChangeError("Change at least one thing.");
+      return { ...change, investmentReturn, pensionReturn };
+    }
   }
 }
 
@@ -208,5 +237,26 @@ export function describeChange(doc: WorkspaceDocument, change: ScenarioChange): 
       return `"${debt(change.debtId)?.nickname ?? "a removed loan"}": rate ${change.rate}% from ${formatUkDate(change.from)}`;
     case "invest":
       return `Invest ${[change.monthly > 0 ? `${fmt(change.monthly, home)} a month` : null, change.lump > 0 ? `a lump sum of ${fmt(change.lump, home)}` : null].filter(Boolean).join(" and ")} from ${formatUkDate(change.from)}, assuming ${returnLabel(change.annualReturn)}`;
+    case "sacrifice": {
+      const j = doc.jobs.find((x) => x.id === change.jobId);
+      const what = [change.monthly > 0 ? `${fmt(change.monthly, "GBP")} a month` : null, change.bonus > 0 ? `${fmt(change.bonus, "GBP")} of each bonus` : null].filter(Boolean).join(" and ");
+      return `"${j?.name ?? "a removed job"}": ${what} of pay before tax goes into ${change.method === "sacrifice" ? "the workplace pension by salary sacrifice" : "another pension, paid from take-home pay"}, ${between(change.from, change.until)}`;
+    }
+    case "pay":
+      return `"${doc.jobs.find((x) => x.id === change.jobId)?.name ?? "a removed job"}": salary ${fmt(change.annualSalary, "GBP")} a year before tax, from ${formatUkDate(change.from)}`;
+    case "retire": {
+      const who = doc.persons.find((x) => x.id === change.personId)?.nickname ?? "Someone who was removed";
+      return `${who} stops work on ${formatUkDate(change.workEnds)}${change.reducedFrom ? `, after working part-time at ${change.reducedPercent}% of full pay from ${formatUkDate(change.reducedFrom)}` : ""}`;
+    }
+    case "later-life": {
+      const currency = doc.retirement?.livingCurrency ?? home;
+      const parts = [
+        change.livingCosts === null ? null : `living costs ${fmt(change.livingCosts, currency)} a year in today's money`,
+        change.investmentReturn === null ? null : `investments return ${returnLabel(change.investmentReturn)}`,
+        change.pensionReturn === null ? null : `pensions return ${returnLabel(change.pensionReturn)}`,
+        change.untilAge === null ? null : `followed to age ${change.untilAge}`,
+      ].filter(Boolean);
+      return `Retirement: ${parts.join(", ")}`;
+    }
   }
 }

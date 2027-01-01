@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 import { monthlyStatements, ordinaryMonth } from "../synthetic/cashflow";
 import { lloyds, templateStatement } from "../synthetic/household";
 import { installFakeFsa } from "./support/fake-fsa";
@@ -15,7 +15,6 @@ import { installFakeFsa } from "./support/fake-fsa";
 const PASS = "harbour lantern quartz meadow";
 test.describe.configure({ timeout: 180_000 });
 
-const offOrigin: string[] = [];
 const iso = (d: Date) => d.toISOString().slice(0, 10);
 const monthsAhead = (n: number, day = 15) => {
   const d = new Date();
@@ -28,11 +27,6 @@ const monthsAhead = (n: number, day = 15) => {
 const nav = (page: Page, name: string) => page.getByRole("navigation").getByRole("link", { name, exact: true }).click();
 
 async function start(page: Page) {
-  offOrigin.length = 0;
-  page.on("request", (request) => {
-    const url = new URL(request.url());
-    if (!["127.0.0.1", "localhost"].includes(url.hostname) && url.protocol !== "data:" && url.protocol !== "blob:") offOrigin.push(request.url());
-  });
   page.on("dialog", (d) => void d.accept());
   await page.addInitScript(installFakeFsa);
   await page.goto("/");
@@ -67,10 +61,6 @@ async function guidedSchoolPlan(page: Page) {
   await form.getByTestId("guided-save").click();
   await expect(page.getByTestId("goals-message")).toContainText('Goal "SYNTHETIC secondary school" planned with 2 milestones.');
 }
-
-test.afterEach(() => {
-  expect(offOrigin, "every request stays on this computer").toEqual([]);
-});
 
 test("§11.6: plan a child's goal step by step, set money aside for it, see what's still needed, and remove safely", async ({ page }) => {
   await start(page);

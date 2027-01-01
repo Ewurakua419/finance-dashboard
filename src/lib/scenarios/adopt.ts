@@ -13,6 +13,7 @@ import { newId, type Id } from "../ids";
 import { ChangeError } from "../ledger/errors";
 import { formatMoney, money } from "../money";
 import { addPlannedItem, datesFrom, removePlannedItem, setAllocation, setPlanningSettings, updateGoal, updateMilestone, updatePlannedItem, type PlannedItemInput } from "../planning";
+import { saveRetirementPlan } from "../retirement";
 import { appendAudit } from "../workspace/document";
 import { MAX_PLAN_SNAPSHOTS, type PlanFrequency, type PlanSnapshot, type ScenarioChange, type WorkspaceDocument } from "../workspace/schema";
 import type { SeriesView } from "../cashflow";
@@ -142,6 +143,23 @@ function adoptChange(doc: WorkspaceDocument, change: ScenarioChange, series: rea
       if (change.lump > 0) next = addPlannedItem(next, plannedInput({ name: "Lump sum to invest", direction: "out", amount: change.lump, currency, frequency: "once", start, priceDate: today }), now).doc;
       return { doc: next, detail: "Planned costs are added for the money to invest. The assumed growth isn't part of the plan." };
     }
+    case "sacrifice":
+      throw new ChangeError(change.method === "sacrifice" ? "Your recorded pay isn't changed. Agree it with your employer, then update your contributions in Pay & retirement → Pay and tax." : "Your recorded pay isn't changed. Set it up with the pension provider, then add the payments as a planned cost.");
+    case "pay":
+      throw new ChangeError("Your recorded salary isn't changed. Update it in Pay & retirement → Pay and tax when it's confirmed.");
+    case "retire": {
+      const plan = doc.retirement;
+      const before = plan?.people.find((p) => p.personId === change.personId);
+      if (!plan || !before) throw new ChangeError("That person isn't in your retirement plan.");
+      const people = plan.people.map((p) => (p.personId === change.personId ? { personId: p.personId, workEnds: change.workEnds, reducedFrom: change.reducedFrom, reducedPercent: change.reducedPercent } : p));
+      return { doc: saveRetirementPlan(doc, { ...plan, people }, now), detail: `Your retirement plan changes: work ends on ${formatUkDate(change.workEnds)} (was ${formatUkDate(before.workEnds)}).` };
+    }
+    case "later-life": {
+      const plan = doc.retirement;
+      if (!plan) throw new ChangeError("There's no retirement plan to change.");
+      const costs = change.livingCosts === null ? {} : { livingBasis: "entered" as const, essentialCosts: change.livingCosts, flexibleCosts: 0 };
+      return { doc: saveRetirementPlan(doc, { ...plan, ...costs, investmentReturn: change.investmentReturn ?? plan.investmentReturn, pensionReturn: change.pensionReturn ?? plan.pensionReturn, untilAge: change.untilAge ?? plan.untilAge }, now), detail: "Your retirement plan changes to these figures." };
+    }
   }
 }
 
@@ -182,6 +200,7 @@ export function adoptScenario(doc: WorkspaceDocument, id: Id<"scenario">, series
     allocations: doc.allocations,
     plannedItems: doc.plannedItems,
     earmarks: doc.earmarks,
+    retirement: doc.retirement,
   };
   const next: WorkspaceDocument = {
     ...review.doc,

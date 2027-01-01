@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Page } from "./support/test";
 
 /**
  * Phase 0 browser tests against the exact exported build (./out).
@@ -94,6 +94,9 @@ test.describe("offline boundary (PRD §3.1, T12)", () => {
 });
 
 test.describe("content security policy is enforced (PRD §3.2, OWASP A05)", () => {
+  // These try to reach outside on purpose, to prove the browser refuses.
+  test.use({ triesTheInternet: true });
+
   test("every page carries a strict policy without unsafe-inline or unsafe-eval", async ({ page }) => {
     for (const path of ["/", "/security/", "/404.html"]) {
       await page.goto(path);
@@ -215,6 +218,8 @@ test.describe("accessibility and layout basics (PRD §14.2)", () => {
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Goals & plans" })).toBeFocused();
     await page.keyboard.press("Tab");
+    await expect(page.getByRole("link", { name: "Pay & retirement" })).toBeFocused();
+    await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Compare decisions" })).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Reconciliation" })).toBeFocused();
@@ -225,7 +230,7 @@ test.describe("accessibility and layout basics (PRD §14.2)", () => {
   for (const width of [360, 768, 1366]) {
     test(`no horizontal overflow at ${width}px wide`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
-      for (const path of ["/", "/accounts/", "/transactions/", "/cashflow/", "/holdings/", "/plans/", "/scenarios/", "/security/"]) {
+      for (const path of ["/", "/accounts/", "/transactions/", "/cashflow/", "/holdings/", "/plans/", "/pay/", "/scenarios/", "/reconciliation/", "/security/"]) {
         await page.goto(path);
         const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
         expect(overflow, `${path} at ${width}px`).toBeLessThanOrEqual(0);
