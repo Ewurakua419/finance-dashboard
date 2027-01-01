@@ -232,6 +232,13 @@ Use invented figures only (names starting "SYNTHETIC"), except for check 127.
 | 124 | Import `docs/tax-years/TaxYear_2027-28_announced.csv` | Marked "Announced, not final"; the blank figures are listed |
 | 127 | **Real figures (owner only):** your own pay | Take-home is within a few pounds of your payslip. Record only whether it was, and what looked wrong |
 
+## Phase 10 additions: shorter pages, light and dark
+
+| # | Check | Expected |
+|---|---|---|
+| 128 | On each page, open and close sections, and use **Show more** under long tables | Pages open short. Warnings stay in view while sections are closed. On Statements & accounts, files waiting to be imported are still there after changing tab |
+| 129 | Change **Display** (top right) to Dark, save, close and open the file. Then print preview a page | Dark comes back once the file is open; before that, the app matches the computer. The preview is white with dark text |
+
 ## Record the results
 
 The checks write `check-results/Windows-check-results.md` for you: versions, the build fingerprint, every automatic result and your answers.

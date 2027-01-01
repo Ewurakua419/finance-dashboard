@@ -103,6 +103,7 @@ test.describe("saving with direct file access (fault injection)", () => {
   test("later saves are one click, with no file picker", async ({ page }) => {
     await page.getByTestId("save-workspace").click();
     await expect(status(page)).toContainText("Saved at");
+    await page.getByTestId("household-fold-open").click();
     await page.getByLabel("Household name").fill("Renamed household");
     await page.getByRole("button", { name: "Change name" }).click();
     await expect(status(page)).toContainText("Unsaved changes");

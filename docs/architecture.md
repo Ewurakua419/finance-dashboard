@@ -493,6 +493,25 @@ WebView2 doesn't run `beforeunload` when its window closes. The shell runs one f
 ### D90. Passphrases are text boxes drawn as dots
 Edge and Chrome offer to save anything in a password box, even with `autocomplete="off"`. `SecretInput` uses a text box with `-webkit-text-security`, and refuses copying while hidden. Without that CSS it falls back to a password box. A screen reader may read the letters aloud as they are typed, which a password box would not do.
 
+### D91. Shorter pages
+The owner chose closed sections on Overview, Goals, Position, Forecast and Compare, four tabs on Statements & accounts, and "Show more" under long tables (25 transactions, 25 statements, 12 forecast months, 10 retirement years). Three rules go with it:
+
+- A warning is never inside a closed section, and a table says so when rows it isn't showing have a shortfall.
+- The four tabs stay mounted and are only hidden, so files waiting to be imported and half-typed forms survive a change of tab.
+- Charts and exports always cover every row. "Select all" covers only the rows on screen, because deleting follows it.
+
+`Fold.tsx` and `ShowMore.tsx` are the only two ways to do this. Boxes directly inside a tab have no border, which gives tables the width they need.
+
+### D92. Light and dark display
+Every colour is a `light-dark()` token at the top of `globals.css`; nothing else in the app names a colour. The page follows the computer with CSS alone, so it is right before any script runs. A choice of Light or Dark sets `data-display` on the page. Print is always light, and generated PDF reports never use screen colours.
+
+The choice is kept in the workspace, because nothing may be stored outside it (§3.4). So the passphrase screen matches the computer after a restart, then the workspace's choice applies. While locked, the last choice stays in memory. Undo never changes it.
+
+`display.spec.ts` measures the contrast of every word on every page and tab, in both, against WCAG AA.
+
+### D93. Data version 11
+Version 11 adds `settings.display` ("system", "light" or "dark"). Older files open as "system" and, like every upgrade, are saved to a new file. `workspace-v10.hfw` is now frozen, and `workspace-v11.hfw` is the current fixture and the Windows sample.
+
 ## Build pipeline
 
 `npm run build` runs:

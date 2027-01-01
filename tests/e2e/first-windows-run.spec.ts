@@ -15,7 +15,8 @@ test("browsers see no password box, the text is hidden, and it can't be copied o
 });
 
 test("warns when closing with something typed but not added yet", async ({ page }) => {
-  await openSaved(page, 10);
+  await openSaved(page, 11);
+  await page.getByTestId("household-fold-open").click();
   await page.getByLabel("Household name").fill("SYNTHETIC typed only");
   const asked = page.waitForEvent("dialog");
   void page.close({ runBeforeUnload: true });
@@ -26,7 +27,7 @@ test("warns when closing with something typed but not added yet", async ({ page 
 
 test("the reconciliation reports can be exported when nothing needs attention", async ({ page }) => {
   page.on("dialog", (d) => void d.accept());
-  await openSaved(page, 10);
+  await openSaved(page, 11);
   await nav(page, "Reconciliation");
   await expect(page.getByTestId("reconciliation-row").first()).toBeVisible();
   const download = page.waitForEvent("download");
@@ -36,7 +37,7 @@ test("the reconciliation reports can be exported when nothing needs attention", 
 
 test("comments have room to be read", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
-  await openSaved(page, 10);
+  await openSaved(page, 11);
   await nav(page, "Statements & accounts");
   const row = page.getByTestId("statement-row").first();
   const width = async (cell: number) => (await row.locator("td").nth(cell).boundingBox())?.width ?? 0;

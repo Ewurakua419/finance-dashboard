@@ -86,7 +86,7 @@ function OtherMovements({ u }: { u: UseOfIncome }) {
 
 export function MonthlyCards({ m }: { m: MonthlyBasis }) {
   const c = m.currency;
-  if (!m.average) return <p className="callout" data-testid="monthly-none">No whole months with statements for every account in this period, so there are no monthly figures. Period totals are below.</p>;
+  if (!m.average) return <p className="callout" data-testid="monthly-none">No whole months with statements for every account in this period, so there are no monthly figures.</p>;
   const a = m.average;
   return (
     <>

@@ -34,6 +34,7 @@
  *    saved versions and frozen results, imported assumption packs, decision
  *    records, and dated snapshots of the plan taken before a scenario was
  *    adopted.
+ *  - Data version 11 (light and dark display): the display setting.
  * Each version is reached from the previous one by a numbered migration
  * (./migrate.ts), never by silently changing an existing version.
  */
@@ -42,7 +43,7 @@ import type { Id } from "../ids";
 import type { CurrencyCode } from "../money";
 
 export const WORKSPACE_SCHEMA = "household-finance/workspace";
-export const CURRENT_SCHEMA_VERSION = 10;
+export const CURRENT_SCHEMA_VERSION = 11;
 
 export const AUTO_LOCK_DEFAULT_MINUTES = 10;
 export const AUTO_LOCK_MIN_MINUTES = 1;
@@ -106,9 +107,14 @@ export interface Person {
 export type ImportMode = "automatic" | "review";
 export const IMPORT_MODES: readonly ImportMode[] = ["automatic", "review"];
 
+/** How the app looks on screen. "system" follows the computer's own setting. */
+export type DisplayMode = "system" | "light" | "dark";
+export const DISPLAY_MODES: readonly DisplayMode[] = ["system", "light", "dark"];
+
 export interface WorkspaceSettings {
   readonly autoLockMinutes: number;
   readonly importMode: ImportMode;
+  readonly display: DisplayMode;
 }
 
 // ── Accounts (Appendix A "Accounts", A.2 "Account lifecycle") ────────────────

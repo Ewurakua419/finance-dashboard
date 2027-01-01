@@ -9,7 +9,7 @@ const open = (over: Partial<Extract<SessionSnapshot, { kind: "open" }>>): Sessio
   kind: "open",
   busy: null,
   pendingOpen: null,
-  directWrite: true,
+  directWrite: true, display: "system",
   document: doc,
   dirty: false,
   save: { kind: "never-saved" },
@@ -24,8 +24,8 @@ const d = (s: SessionSnapshot) => describeStatus(s, "Europe/London");
 
 describe("save status wording", () => {
   it("covers no workspace and locked states", () => {
-    expect(d({ kind: "no-workspace", busy: null, pendingOpen: null, directWrite: true }).text).toBe("No workspace open");
-    const locked = { kind: "locked", busy: null, pendingOpen: null, directWrite: true, reason: "manual", error: null } as const;
+    expect(d({ kind: "no-workspace", busy: null, pendingOpen: null, directWrite: true, display: "system" }).text).toBe("No workspace open");
+    const locked = { kind: "locked", busy: null, pendingOpen: null, directWrite: true, display: "system", reason: "manual", error: null } as const;
     expect(d({ ...locked, hasUnsavedChanges: false }).text).toBe("Locked");
     expect(d({ ...locked, hasUnsavedChanges: true })).toMatchObject({ text: "Locked · unsaved changes kept", tone: "warn" });
   });

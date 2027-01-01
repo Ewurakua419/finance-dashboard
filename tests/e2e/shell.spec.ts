@@ -204,7 +204,10 @@ test.describe("accessibility and layout basics (PRD §14.2)", () => {
 
   test("main navigation is reachable by keyboard", async ({ page }) => {
     await page.goto("/");
+    await expect(page.getByTestId("display-mode")).toBeEnabled();
     await page.keyboard.press("Tab"); // skip link
+    await page.keyboard.press("Tab");
+    await expect(page.getByTestId("display-mode")).toBeFocused();
     await page.keyboard.press("Tab");
     await expect(page.getByRole("link", { name: "Overview" })).toBeFocused();
     await page.keyboard.press("Tab");

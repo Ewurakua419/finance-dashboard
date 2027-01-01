@@ -77,6 +77,7 @@ test("§11.6: plan a child's goal step by step, set money aside for it, see what
   await expect(page.getByTestId("goals-education-still-needed")).toHaveText("£7,000.00");
 
   // Set money aside for this goal: it's allocated in one step.
+  await goal.getByTestId("allocations-fold-open").click();
   await goal.getByTestId("goal-set-aside-amount").fill("2500");
   await goal.getByTestId("goal-set-aside").click();
   await expect(page.getByTestId("goals-message")).toContainText("£2,500.00 set aside for SYNTHETIC secondary school");

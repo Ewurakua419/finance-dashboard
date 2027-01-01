@@ -399,7 +399,7 @@ export function PayTab({ session }: { session: OpenSnapshot }) {
       <p>What each person&apos;s pay comes to for a whole year on the same terms, and what reaches the bank. Each person&apos;s tax is worked out on its own.</p>
       <Feedback message={message} error={error} testId="pay" />
       {people.length === 0 ? (
-        <p className="callout" data-testid="pay-no-people">Add the adults in your household in <Link href="/accounts/">Statements &amp; accounts</Link> first.</p>
+        <p className="callout" data-testid="pay-no-people">Add the adults in your household in <Link href="/accounts/#people">Statements &amp; accounts → People</Link> first.</p>
       ) : (
         <>
           <div className="toolbar">

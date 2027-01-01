@@ -13,11 +13,13 @@ import {
   AUTO_LOCK_MAX_MINUTES,
   AUTO_LOCK_MIN_MINUTES,
   CURRENT_SCHEMA_VERSION,
+  DISPLAY_MODES,
   DEFAULT_CASHFLOW_SETTINGS,
   DEFAULT_PLANNING_SETTINGS,
   NICKNAME_MAX_LENGTH,
   WORKSPACE_SCHEMA,
   type AuditAction,
+  type DisplayMode,
   type ImportMode,
   type WorkspaceDocument,
 } from "./schema";
@@ -57,7 +59,7 @@ export function createWorkspaceDocument(nickname: string = DEFAULT_HOUSEHOLD_NIC
     appVersion: RELEASE.version,
     household: { id: newId("household"), nickname: cleanNickname(nickname), reportingCurrency: REPORTING_CURRENCY, createdAt: at },
     persons: [],
-    settings: { autoLockMinutes: AUTO_LOCK_DEFAULT_MINUTES, importMode: "automatic" },
+    settings: { autoLockMinutes: AUTO_LOCK_DEFAULT_MINUTES, importMode: "automatic", display: "system" },
     accountKey: newAccountKey(),
     accounts: [],
     statements: [],
@@ -114,6 +116,18 @@ export function setAutoLockMinutes(doc: WorkspaceDocument, minutes: number, now:
   }
   if (minutes === doc.settings.autoLockMinutes) return doc;
   return appendAudit({ ...doc, settings: { ...doc.settings, autoLockMinutes: minutes } }, "settings.changed", `Auto-lock set to ${minutes} minutes.`, now);
+}
+
+const DISPLAY_LABELS: Readonly<Record<DisplayMode, string>> = {
+  system: "Display set to match the computer.",
+  light: "Display set to light.",
+  dark: "Display set to dark.",
+};
+
+export function setDisplayMode(doc: WorkspaceDocument, mode: DisplayMode, now: Date = new Date()): WorkspaceDocument {
+  if (!DISPLAY_MODES.includes(mode)) throw new InvalidWorkspaceContentError("workspace.settings.display", "expected system, light or dark");
+  if (mode === doc.settings.display) return doc;
+  return appendAudit({ ...doc, settings: { ...doc.settings, display: mode } }, "settings.changed", DISPLAY_LABELS[mode], now);
 }
 
 export function setImportMode(doc: WorkspaceDocument, mode: ImportMode, now: Date = new Date()): WorkspaceDocument {

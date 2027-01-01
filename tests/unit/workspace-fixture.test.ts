@@ -60,7 +60,10 @@
  *    statements, paying into a pension in Assets & debts), tax details for
  *    two people, a pension pot, a final salary pension, a retirement plan,
  *    the owner's own figures for a tax year, and a scenario with every kind
- *    of pay and retirement change.
+ *    of pay and retirement change. FROZEN since data version 11. It must open
+ *    through the v10 → v11 migration, its display matching the computer.
+ *  - workspace-v11.hfw: data version 11: the version 10 content built with
+ *    this build, with the display set to light.
  *    CURRENT. To regenerate it (only when deliberately starting a new fixture
  *    generation, never to "fix" a failing test):
  *      UPDATE_WORKSPACE_FIXTURE=1 npx vitest run tests/unit/workspace-fixture.test.ts
@@ -90,7 +93,7 @@ import { addPlannedItem, addMilestone, createGuidedPlan, addGoal, setAllocation,
 import { savePdfLayout } from "@/lib/pdf";
 import { saveRetirementPlan } from "@/lib/retirement";
 import { addDecision, adoptScenario, importPack, packChanges, PACK_COLUMNS, readPack, saveScenario, scenarioContext, setPackEnabled, setScenarioStatus } from "@/lib/scenarios";
-import { CURRENT_SCHEMA_VERSION, createWorkspaceDocument, decodeDocument, encodeDocument, setAutoLockMinutes, type WorkspaceDocument } from "@/lib/workspace";
+import { CURRENT_SCHEMA_VERSION, createWorkspaceDocument, decodeDocument, encodeDocument, setAutoLockMinutes, setDisplayMode, type WorkspaceDocument } from "@/lib/workspace";
 import { addJob, addPensionIncome, EMPTY_PROFILE, exportTaxYearCsv, importTaxYear, readTaxYear, savePensionPot, saveTaxProfile } from "@/lib/tax";
 import { layoutFromPreview, nodePdfReader } from "../support/pdf";
 import { statement } from "../synthetic/csv-statements";
@@ -108,6 +111,7 @@ const V7_PASSPHRASE = "SYNTHETIC fixture passphrase v7";
 const V8_PASSPHRASE = "SYNTHETIC fixture passphrase v8";
 const V9_PASSPHRASE = "SYNTHETIC fixture passphrase v9";
 const V10_PASSPHRASE = "SYNTHETIC fixture passphrase v10";
+const V11_PASSPHRASE = "SYNTHETIC fixture passphrase v11";
 
 async function open(name: string, passphrase: string) {
   const bytes = toBytes(await readFile(fixture(name)));
@@ -133,7 +137,7 @@ describe("committed v1 workspace fixture (frozen)", () => {
     expect(doc.household.id).toMatch(/^hh_/);
     expect(doc.household.nickname).toBe("SYNTHETIC Fixture household (v1)");
     expect(doc.household.createdAt).toBe("2026-12-26T09:00:00.000Z");
-    expect(doc.settings).toEqual({ autoLockMinutes: 15, importMode: "automatic" });
+    expect(doc.settings).toEqual({ autoLockMinutes: 15, importMode: "automatic", display: "system" });
     expect(doc.audit.map(({ at, action }) => ({ at, action }))).toEqual([
       { at: "2026-12-26T09:00:00.000Z", action: "workspace.created" },
       { at: "2026-12-26T09:05:00.000Z", action: "household.updated" },
@@ -707,23 +711,38 @@ async function buildV10Document() {
   ] }, today, T0).doc;
 }
 
-describe("committed v10 workspace fixture (current)", () => {
-  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v10 fixture", async () => {
-    const master = await deriveMasterKey(V10_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
-    await writeFile(fixture("workspace-v10.hfw"), await encryptWorkspace(encodeDocument(await buildV10Document()), master));
+describe("committed v11 workspace fixture (current)", () => {
+  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v11 fixture", async () => {
+    const master = await deriveMasterKey(V11_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
+    const doc = setDisplayMode(await buildV10Document(), "light", T0);
+    await writeFile(fixture("workspace-v11.hfw"), await encryptWorkspace(encodeDocument(doc), master));
   });
 
+  it("exists, has production key settings and opens with this build with its display choice intact", async () => {
+    expect(existsSync(fixture("workspace-v11.hfw"))).toBe(true);
+    const { header, decoded } = await open("workspace-v11.hfw", V11_PASSPHRASE);
+    expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
+    expect(decoded).toMatchObject({ fromVersion: 11, migrated: false });
+    expect(CURRENT_SCHEMA_VERSION).toBe(11);
+    expect(decoded.document.settings.display).toBe("light");
+    expect(decoded.document.jobs).toHaveLength(2);
+    expect(decoded.document.scenarios).toHaveLength(3);
+    expect(JSON.stringify(decoded.document)).not.toContain("99990001");
+  });
+});
+
+describe("committed v10 workspace fixture (frozen)", () => {
   it("exists and has production key settings", async () => {
     expect(existsSync(fixture("workspace-v10.hfw"))).toBe(true);
     const { header } = await open("workspace-v10.hfw", V10_PASSPHRASE);
     expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
   });
 
-  it("opens with this build with its jobs, pensions, retirement plan, tax figures and scenario intact", async () => {
+  it("opens through the v10 → v11 upgrade with its jobs, pensions, retirement plan, tax figures and scenario intact", async () => {
     const { decoded } = await open("workspace-v10.hfw", V10_PASSPHRASE);
-    expect(decoded).toMatchObject({ fromVersion: 10, migrated: false });
-    expect(CURRENT_SCHEMA_VERSION).toBe(10);
+    expect(decoded).toMatchObject({ fromVersion: 10, migrated: true });
     const doc = decoded.document;
+    expect(doc.settings.display).toBe("system");
     const pot = doc.assets.find((x) => x.type === "pension");
     expect(doc.jobs).toMatchObject([
       { name: "SYNTHETIC main job", annualSalary: 5_200_000, bonusMonth: 3, pension: { method: "sacrifice", matchUpTo: "7", niSharePercent: "50", assetId: pot?.id } },

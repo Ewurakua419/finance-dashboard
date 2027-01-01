@@ -34,6 +34,7 @@ import type { SessionSnapshot } from "@/lib/session/controller";
 import type { Link as MatchLink, PdfLayout, WorkspaceDocument } from "@/lib/workspace/schema";
 import Link from "next/link";
 import { confirmMatches, reconcileStatements } from "@/lib/reconcile";
+import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 import { SecretInput } from "@/components/session/SecretInput";
 import { linkKindLabel } from "@/components/reconciliation/shared";
 import { useSessionController } from "@/components/session/SessionProvider";
@@ -245,6 +246,7 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
   const visible = rows.filter(
     (r) => (accountFilter === "all" || (accountFilter === "unassigned" ? r.statement.accountId === null : r.statement.accountId === accountFilter)) && (statusFilter === "all" || r.status === statusFilter),
   );
+  const more = useShowMore(visible.length, 25);
   const selectedIds = visible.map((r) => r.statement.id).filter((id) => selected.has(id));
 
   function toggle(id: string) {
@@ -461,7 +463,7 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
           <div className="toolbar">
             <label className="inline-select">
               Account{" "}
-              <select value={accountFilter} onChange={(e) => setAccountFilter(e.target.value)}>
+              <select value={accountFilter} onChange={(e) => { setAccountFilter(e.target.value); more.reset(); }}>
                 <option value="all">All accounts</option>
                 {hasUnassigned && <option value="unassigned">Unassigned</option>}
                 {doc.accounts.map((a) => (
@@ -473,7 +475,7 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
             </label>
             <label className="inline-select">
               Status{" "}
-              <select value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <select value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); more.reset(); }}>
                 <option value="all">Any status</option>
                 {(Object.keys(STATEMENT_STATUS_LABELS) as StatementStatus[]).map((s) => (
                   <option key={s} value={s}>
@@ -484,7 +486,7 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
             </label>
           </div>
           <div className="toolbar" aria-label="Bulk actions">
-            <button type="button" className="button button-secondary" onClick={() => setSelected(new Set(visible.map((r) => r.statement.id)))}>
+            <button type="button" className="button button-secondary" onClick={() => setSelected(new Set(visible.slice(0, more.shown).map((r) => r.statement.id)))}>
               Select all shown
             </button>
             <button type="button" className="button button-secondary" disabled={selectedIds.length === 0} onClick={() => setSelected(new Set())}>
@@ -525,7 +527,7 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
                 </tr>
               </thead>
               <tbody>
-                {visible.map(({ statement, checks, status, period, account, comments }) => (
+                {visible.slice(0, more.shown).map(({ statement, checks, status, period, account, comments }) => (
                   <tr key={statement.id} data-testid="statement-row">
                     <td>
                       <input type="checkbox" aria-label={`Select ${statement.fileName}`} checked={selected.has(statement.id)} onChange={() => toggle(statement.id)} />
@@ -568,6 +570,7 @@ export function StatementsSection({ session }: { session: OpenSnapshot }) {
               </tbody>
             </table>
           </div>
+          <ShowMore more={more} noun="statements" testId="statements-show" />
         </>
       )}
 

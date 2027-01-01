@@ -29,18 +29,34 @@ A new **Pay & retirement** page with four tabs.
 
 How to use them is at the top of [Windows validation](windows-validation.md).
 
+### Added after the first Windows run
+
+- **Shorter pages.** Overview opens with net worth, cash and monthly cash flow; the rest is in sections that show a summary while closed. Goals, Position, Forecast and Compare have closed sections too. Statements & accounts has four tabs. Long tables show a part at a time, with **Show more**. Warnings always stay in view.
+- **Light and dark.** **Display** is at the top of every page: Match computer, Light or Dark. Your choice is saved in the household file, so the passphrase screen matches the computer until the file is open. Printing is always light. See [the pictures](screens/light-and-dark.md).
+- **Files move to data version 11** to hold that choice. A file from an earlier version opens as before, and the app asks you to save it as a new file.
+
+| Page (screens tall, sample household) | Before | After |
+|---|---|---|
+| Overview | 3.5 | 1.7 |
+| Statements & accounts | 3.7 | 1.9 |
+| Income & spending (24 transactions) | 6.0 | 4.5 |
+| Goals | 3.3 | 2.5 |
+| Forward cash flow | 3.3 | 2.3 |
+| Retirement | 5.2 | 3.8 |
+
 ## Evidence (on the Mac)
 
 | Check | Result |
 |---|---|
 | Type check and lint | PASS |
-| Unit tests | 1,542 passed, 4 skipped (opt-in file writers), in the main run and in each of 4 time zones |
-| Coverage (`src/lib`) | 97.54% statements, 90.52% branches, 98.19% functions, 99.2% lines (thresholds 95/90/95/95). Lowest here: retirement branches, 87.45% |
-| Browser tests against the build | 105 passed in Chromium, 6 of them new after the first Windows run. Each fails if the app tries to reach the internet, except the security-policy tests, which try on purpose |
-| Reproducible build | Two builds, same fingerprint `7b4bb4c8f7f7c74fae0ff21d0c980d53f9066f310778bb3e5eeae6311850d6f2` (286 files) |
+| Unit tests | 1,554 passed, 4 skipped (opt-in file writers), in the main run and in each of 4 time zones |
+| Coverage (`src/lib`) | 97.54% statements, 90.52% branches, 98.2% functions, 99.2% lines (thresholds 95/90/95/95). Lowest here: retirement branches, 87.45% |
+| Browser tests against the build | 117 passed in Chromium, 18 of them new after the first Windows run. Each fails if the app tries to reach the internet, except the security-policy tests, which try on purpose |
+| Reproducible build | Two builds, same fingerprint `77b32af8102317282f48aeb80e13ad0ef5dd432305b510b0a2bdc3b7196c0d99` (286 files) |
 | Offline check | Passed: 95 files scanned, no remote resources |
 | `npm audit` | 0 findings. No new dependencies |
 | Chart colours | Cash, investments and pensions pass the colour-blind separation check. Two are below 3:1 contrast on white, so the same figures are in the table below the chart |
+| Readable in light and dark | Every word on every page and tab meets WCAG AA contrast in both, measured in the browser |
 | Windows bundle, rehearsed on the Mac | Unzipped into an empty folder, installed and ran all 8 automatic checks: passed. The guided page opened, saved answers and refused other websites. No personal details in the results |
 
 The fingerprint depends on the folder the project is in, so the one on Windows will be different. What matters is that two builds there match.
@@ -53,7 +69,7 @@ The fingerprint depends on the folder the project is in, so the one on Windows w
 | §11.4 pension methods, allowance, taper, the 2029 limit, comparing uses of the same pay | `engine.test.ts`, `pay.test.ts`, `pay.spec.ts` |
 | §11.7 access dates, tax on what's taken, shortfalls, one-change tests | `src/lib/retirement/engine.test.ts`, `pay.spec.ts` |
 | Changes in scenarios, and updating the plan after a review | `pay-changes.test.ts` |
-| Version 1–9 files open; damaged version 10 files are refused | `version10.test.ts`, `workspace-fixture.test.ts` |
+| Version 1–10 files open; damaged files are refused | `version10.test.ts`, `version11.test.ts`, `workspace-fixture.test.ts` |
 
 ## Found and fixed while testing
 

@@ -33,5 +33,5 @@ it.runIf(Boolean(checkDir))("writes the files for the guided Windows checks", as
     { date: "2026-04-01", description: "SYNTHETIC EMPLOYER SALARY", in: "2000.00" },
     { date: "2026-04-10", description: "HSBC CREDIT CARD", out: "500.00", type: "DD" },
   ])));
-  await copyFile(new URL("../fixtures/workspace-v10.hfw", import.meta.url), join(out, "sample-household.hfw"));
+  await copyFile(new URL("../fixtures/workspace-v11.hfw", import.meta.url), join(out, "sample-household.hfw"));
 }, 60_000);

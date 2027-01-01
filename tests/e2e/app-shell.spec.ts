@@ -16,7 +16,7 @@ test("every page in the menu opens without reloading, so the workspace stays ope
   const errors: string[] = [];
   page.on("pageerror", (e) => void errors.push(String(e)));
   page.on("console", (m) => void (m.type() === "error" && errors.push(m.text())));
-  await openSaved(page, 10);
+  await openSaved(page, 11);
   let loads = 0;
   page.on("load", () => void (loads += 1));
   for (const name of PAGES) {
@@ -36,10 +36,11 @@ test("asks before the window closes, for saved changes and for text not added ye
     asked.push(d.message());
     void (answer ? d.accept() : d.dismiss());
   });
-  await openSaved(page, 10);
+  await openSaved(page, 11);
   expect(await canClose()).toBe(true);
   expect(asked).toEqual([]);
 
+  await page.getByTestId("household-fold-open").click();
   const name = page.getByLabel("Household name");
   await name.fill("SYNTHETIC typed only");
   expect(await canClose()).toBe(false);

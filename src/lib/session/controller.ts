@@ -48,7 +48,9 @@ import {
   markSaved,
   renameHousehold,
   setAutoLockMinutes,
+  setDisplayMode,
   setImportMode,
+  type DisplayMode,
   type ImportMode,
   type Migration,
   type WorkspaceDocument,
@@ -100,12 +102,13 @@ export interface PendingOpen {
 }
 
 export type SessionSnapshot =
-  | { readonly kind: "no-workspace"; readonly busy: BusyKind | null; readonly pendingOpen: PendingOpen | null; readonly directWrite: boolean }
+  | { readonly kind: "no-workspace"; readonly busy: BusyKind | null; readonly pendingOpen: PendingOpen | null; readonly directWrite: boolean; readonly display: DisplayMode }
   | {
       readonly kind: "open";
       readonly busy: BusyKind | null;
       readonly pendingOpen: PendingOpen | null;
       readonly directWrite: boolean;
+      readonly display: DisplayMode;
       readonly document: WorkspaceDocument;
       readonly dirty: boolean;
       readonly save: SaveStatus;
@@ -124,6 +127,7 @@ export type SessionSnapshot =
       readonly busy: BusyKind | null;
       readonly pendingOpen: PendingOpen | null;
       readonly directWrite: boolean;
+      readonly display: DisplayMode;
       readonly reason: LockReason;
       readonly hasUnsavedChanges: boolean;
       readonly error: string | null;
@@ -192,6 +196,8 @@ export class SessionController {
   private locked: LockedState | null = null;
   private pending: { file: PickedFile; error: string | null } | null = null;
   private busy: BusyKind | null = null;
+  /** Used while no workspace is open. In memory only: nothing is stored outside the workspace file. */
+  private display: DisplayMode = "system";
 
   private lastActivity = 0;
   private timer: unknown = null;
@@ -234,6 +240,7 @@ export class SessionController {
       busy: this.busy,
       pendingOpen: this.pending ? { fileName: this.pending.file.name, error: this.pending.error } : null,
       directWrite: this.gateway.supportsDirectWrite,
+      display: this.open?.doc.settings.display ?? this.display,
     };
     if (this.open) {
       const o = this.open;
@@ -287,7 +294,8 @@ export class SessionController {
       if (!assessment.acceptable) return fail(assessment.problems.join(" "));
       let doc: WorkspaceDocument;
       try {
-        doc = createWorkspaceDocument(nickname || undefined, this.clock.now());
+        const now = this.clock.now();
+        doc = setDisplayMode(createWorkspaceDocument(nickname || undefined, now), this.display, now);
       } catch (error) {
         return fail(error instanceof Error ? error.message : "The household name isn't valid.");
       }
@@ -311,6 +319,7 @@ export class SessionController {
 
   private replaceSession(state: OpenState): void {
     this.open = state;
+    this.display = state.doc.settings.display;
     this.locked = null;
     this.pending = null;
     this.recordActivity();
@@ -360,11 +369,11 @@ export class SessionController {
     if (this.busy) return fail(BUSY_MESSAGE);
     const last = o.undo.pop();
     if (!last) return fail("There is nothing to undo.");
-    // Records and settings go back; the audit trail stays append-only and save
+    // Records and settings go back, except how the app looks; the audit trail stays append-only and save
     // details (saved at, save count) stay current, so undoing after a save
     // never rewinds the history of what was saved.
     const current = o.doc;
-    const restored: WorkspaceDocument = { ...last.doc, audit: current.audit, savedAt: current.savedAt, saveCount: current.saveCount, appVersion: current.appVersion };
+    const restored: WorkspaceDocument = { ...last.doc, settings: { ...last.doc.settings, display: current.settings.display }, audit: current.audit, savedAt: current.savedAt, saveCount: current.saveCount, appVersion: current.appVersion };
     o.doc = appendAudit(restored, "change.undone", `Undid: ${last.label}`.slice(0, 500), this.clock.now());
     o.revision += 1;
     this.emit();
@@ -373,6 +382,17 @@ export class SessionController {
 
   setImportMode(mode: ImportMode): ActionResult {
     return this.update((doc) => setImportMode(doc, mode, this.clock.now()));
+  }
+
+  /** Light, dark or the computer's setting. Kept in the workspace when one is open. */
+  setDisplayMode(mode: DisplayMode): ActionResult {
+    if (this.open) {
+      const result = this.update((doc) => setDisplayMode(doc, mode, this.clock.now()));
+      if (!result.ok) return result;
+    }
+    this.display = mode;
+    this.emit();
+    return OK;
   }
 
   renameHousehold(nickname: string): ActionResult {

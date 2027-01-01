@@ -5,7 +5,7 @@ export default function OverviewPage() {
     <>
       <h1>Overview</h1>
       <p className="purpose-note">
-        Your household&apos;s financial position and recent activity will appear here once statements and balances have been
+        Your household&apos;s financial position at a glance. Open a section to see more. Figures appear once statements and balances have been
         added. Figures always show the dates they relate to.
       </p>
       <OverviewContent />

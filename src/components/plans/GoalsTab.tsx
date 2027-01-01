@@ -26,6 +26,7 @@ import {
 } from "@/lib/planning";
 import type { Child, Goal, GoalKind, GoalStatus, Milestone, WorkspaceDocument } from "@/lib/workspace/schema";
 import type { OpenSnapshot } from "@/components/categories/common";
+import { Fold } from "@/components/common/Fold";
 import { formatDate, plural } from "@/components/common/format";
 import { ChildForm, GoalForm, GuidedPlanForm, MilestoneForm } from "./GoalForms";
 import { amountOrNull, Feedback, fmt, today, useRun, type Run } from "./common";
@@ -150,7 +151,6 @@ function Allocations({ doc, goal, run }: { doc: WorkspaceDocument; goal: Goal; r
 
   return (
     <div data-testid="goal-allocations">
-      <h5>Money set aside for this goal</h5>
       {error && <p className="form-error" role="alert" data-testid="allocation-error">{error}</p>}
       {mine.length === 0 ? (
         <p className="muted">None yet.</p>
@@ -272,16 +272,16 @@ function GoalCard({ doc, funding, run, edit }: { doc: WorkspaceDocument; funding
         <button type="button" className="button button-secondary" onClick={remove} data-testid="goal-remove">Remove</button>
       </div>
       {milestones.length > 0 && (
-        <>
-          <h5>Milestones</h5>
+        <Fold level={5} title="Milestones" testId="milestones-fold" summary={plural(milestones.length, "dated cost")}>
           <MilestoneTable doc={doc} milestones={milestones} run={run} edit={edit} />
-        </>
+        </Fold>
       )}
-      <details>
-        <summary>Payments and how they&apos;re funded</summary>
+      <Fold level={5} title="Payments and how they're funded" testId="payments-fold" summary={plural(funding.payments.length, "payment")}>
         <Payments payments={funding.payments} currency={c} />
-      </details>
-      <Allocations doc={doc} goal={goal} run={run} />
+      </Fold>
+      <Fold level={5} title="Money set aside for this goal" testId="allocations-fold" summary={funding.saved > 0 ? fmt(funding.saved, c) : "None yet"}>
+        <Allocations doc={doc} goal={goal} run={run} />
+      </Fold>
     </article>
   );
 }
@@ -456,9 +456,10 @@ export function GoalsTab({ session }: { session: OpenSnapshot }) {
 
           {who === "all" && tree.unlinked.length > 0 && (
             <section className="card" data-testid="unlinked-section">
-              <h3>Milestones not linked to a goal</h3>
+              <Fold title="Milestones not linked to a goal" testId="unlinked-fold" summary={plural(tree.unlinked.length, "dated cost")}>
+                <MilestoneTable doc={doc} milestones={tree.unlinked} run={run} edit={setEditing} />
+              </Fold>
               <p className="field-note">Nothing is set aside for these, so the forward cash flow counts each payment in full. Edit one to link it to a goal.</p>
-              <MilestoneTable doc={doc} milestones={tree.unlinked} run={run} edit={setEditing} />
             </section>
           )}
         </>

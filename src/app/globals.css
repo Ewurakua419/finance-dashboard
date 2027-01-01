@@ -3,20 +3,54 @@
  * Policy (style-src 'self'), so all styling lives in stylesheets.
  * System fonts only: no remote or bundled web fonts.
  */
+/*
+ * Every colour is here, as light-dark(light, dark). The page follows the
+ * computer until the owner picks (DisplayControl.tsx), and paper is always light.
+ */
 :root {
-  --bg: #f7f7f5;
-  --surface: #ffffff;
-  --text: #1c1c1a;
-  --muted: #55554f;
-  --border: #d9d9d3;
-  --accent: #1f4e8c;
-  --accent-text: #ffffff;
-  --warn-bg: #fff4d6;
-  --warn-border: #b07800;
-  --warn-text: #4a3300;
-  --focus: #0b5fff;
+  color-scheme: light dark;
+  --bg: light-dark(#f7f7f5, #161719);
+  --surface: light-dark(#ffffff, #1f2023);
+  --text: light-dark(#1c1c1a, #ececea);
+  --muted: light-dark(#55554f, #b3b3ac);
+  --border: light-dark(#d9d9d3, #3d3f44);
+  --field-border: light-dark(#8a8a83, #84857f);
+  --accent: light-dark(#1f4e8c, #8fb8f2);
+  --accent-text: light-dark(#ffffff, #0d2038);
+  --ok-bg: light-dark(#e7f4ea, #16301c);
+  --ok-border: light-dark(#2e7d32, #4fa557);
+  --ok-text: light-dark(#1b4d1f, #b5e3ba);
+  --warn-bg: light-dark(#fff4d6, #35290c);
+  --warn-border: light-dark(#b07800, #c08a1c);
+  --warn-text: light-dark(#4a3300, #f6dda0);
+  --error-bg: light-dark(#fdecea, #3a1917);
+  --error-border: light-dark(#b3261e, #e0685f);
+  --error-text: light-dark(#6b1410, #f8c4bf);
+  --info-bg: light-dark(#e8f0fb, #1a2b42);
+  --info-text: light-dark(#12325c, #c4dbfa);
+  --danger: light-dark(#8c1d18, #f4a7a1);
+  --danger-text: light-dark(#ffffff, #3b0b08);
+  --focus: light-dark(#0b5fff, #7db0ff);
+  --chart-cash: light-dark(#257de0, #3987e5);
+  --chart-investments: light-dark(#f47230, #d95926);
+  --chart-pensions: light-dark(#00b894, #2cc295);
+  --chart-locked: light-dark(#f2a600, #c98500);
+  --chart-short: light-dark(#b42318, #f0857c);
   --radius: 8px;
+}
+
+:root[data-display="light"] {
   color-scheme: light;
+}
+
+:root[data-display="dark"] {
+  color-scheme: dark;
+}
+
+@media print {
+  :root:root:root {
+    color-scheme: light;
+  }
 }
 
 *,
@@ -63,7 +97,7 @@ a {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 1rem 2rem;
+  gap: 0.5rem 2rem;
   padding: 0.75rem 1.5rem;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -72,6 +106,27 @@ a {
 .app-name {
   font-weight: 600;
   font-size: 1.125rem;
+}
+
+.display-control {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  margin-left: auto;
+  font-size: 0.9375rem;
+}
+
+.display-control select {
+  font: inherit;
+  padding: 0.3rem 0.4rem;
+  border: 1px solid var(--field-border);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.app-header nav {
+  flex-basis: 100%;
 }
 
 .nav-list {
@@ -107,7 +162,7 @@ a {
 }
 
 .main {
-  max-width: 64rem;
+  max-width: 76rem;
   margin: 0 auto;
   padding: 1.5rem;
 }
@@ -206,10 +261,10 @@ h1 {
   text-align: center;
 }
 
-.tone-ok { background: #e7f4ea; border-color: #2e7d32; color: #1b4d1f; }
+.tone-ok { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-text); }
 .tone-warn { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
-.tone-error { background: #fdecea; border-color: #b3261e; color: #6b1410; }
-.tone-busy { background: #e8f0fb; border-color: var(--accent); color: #12325c; }
+.tone-error { background: var(--error-bg); border-color: var(--error-border); color: var(--error-text); }
+.tone-busy { background: var(--info-bg); border-color: var(--accent); color: var(--info-text); }
 .tone-neutral { background: var(--bg); color: var(--muted); }
 
 .button-row {
@@ -273,7 +328,7 @@ h1 {
 .field input {
   font: inherit;
   padding: 0.5rem 0.6rem;
-  border: 1px solid #8a8a83;
+  border: 1px solid var(--field-border);
   border-radius: 6px;
   max-width: 28rem;
 }
@@ -286,7 +341,7 @@ h1 {
 
 .form-error {
   margin: 0;
-  color: #8c1d18;
+  color: var(--danger);
   font-weight: 600;
 }
 
@@ -334,7 +389,7 @@ h1 {
 .strength-problems {
   margin: 0.25rem 0 0;
   padding-left: 1.25rem;
-  color: #8c1d18;
+  color: var(--danger);
 }
 
 /* ── Lock screen ───────────────────────────────────────────────── */
@@ -366,9 +421,9 @@ h1 {
 }
 
 .button-danger {
-  background: #8c1d18;
-  border-color: #8c1d18;
-  color: #fff;
+  background: var(--danger);
+  border-color: var(--danger);
+  color: var(--danger-text);
 }
 
 /* A <label> styled as a button (opens the file chooser). */
@@ -399,7 +454,7 @@ label.button:focus-within,
 
 .drop-zone-active {
   border-color: var(--accent);
-  background: #e8f0fb;
+  background: var(--info-bg);
 }
 
 .radio-row {
@@ -430,7 +485,7 @@ label.button:focus-within,
 .radio-column input:not([type="radio"], [type="checkbox"]) {
   font: inherit;
   padding: 0.5rem 0.6rem;
-  border: 1px solid #8a8a83;
+  border: 1px solid var(--field-border);
   border-radius: 6px;
   max-width: 28rem;
 }
@@ -440,7 +495,7 @@ label.button:focus-within,
 .inline-select input {
   font: inherit;
   padding: 0.4rem 0.5rem;
-  border: 1px solid #8a8a83;
+  border: 1px solid var(--field-border);
   border-radius: 6px;
   max-width: 28rem;
   background: var(--surface);
@@ -574,9 +629,9 @@ label.button:focus-within,
 }
 
 .badge-checked,
-.badge-check-pass { background: #e7f4ea; border-color: #2e7d32; color: #1b4d1f; }
+.badge-check-pass { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-text); }
 .badge-problems,
-.badge-check-fail { background: #fdecea; border-color: #b3261e; color: #6b1410; }
+.badge-check-fail { background: var(--error-bg); border-color: var(--error-border); color: var(--error-text); }
 .badge-warn,
 .badge-unassigned { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
 .badge-transactions-only,
@@ -627,8 +682,8 @@ label.button:focus-within,
 
 /* ── Phase 4: reconciliation, matches, household totals ────────── */
 .badge-reconciled,
-.badge-match-confirmed { background: #e7f4ea; border-color: #2e7d32; color: #1b4d1f; }
-.badge-needs-reconciliation { background: #fdecea; border-color: #b3261e; color: #6b1410; }
+.badge-match-confirmed { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-text); }
+.badge-needs-reconciliation { background: var(--error-bg); border-color: var(--error-border); color: var(--error-text); }
 .badge-match-automatic,
 .badge-unresolved { background: var(--warn-bg); border-color: var(--warn-border); color: var(--warn-text); }
 
@@ -691,8 +746,8 @@ label.button:focus-within,
   border-left: 3px solid var(--border);
 }
 
-.match-leg-out { border-left-color: #b3261e; }
-.match-leg-in { border-left-color: #2e7d32; }
+.match-leg-out { border-left-color: var(--error-border); }
+.match-leg-in { border-left-color: var(--ok-border); }
 
 .recon-detail {
   margin: 0.5rem 0 1rem;
@@ -728,7 +783,7 @@ label.button:focus-within,
 /* ── Phase 5: categories, giving, needs attention ──────────────────────── */
 .badge-status-accepted,
 .badge-status-rule,
-.badge-status-matched { background: #e7f4ea; border-color: #2e7d32; color: #1b4d1f; }
+.badge-status-matched { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok-text); }
 .badge-status-automatic,
 .badge-status-split { background: var(--bg); color: var(--text, inherit); }
 .badge-status-suggested,
@@ -788,7 +843,7 @@ label.button:focus-within,
 }
 
 .amount-out {
-  color: #8c1d18;
+  color: var(--danger);
 }
 
 /* A list of warnings: bullets stay inside the box, one under the other. */
@@ -954,11 +1009,11 @@ ul.callout li + li {
   margin-right: 0.4rem;
 }
 
-.money-cash { fill: #257de0; }
-.money-investments { fill: #f47230; }
-.money-pensions { fill: #00b894; }
-.money-locked { fill: #f2a600; }
-.money-short { fill: #b42318; }
+.money-cash { fill: var(--chart-cash); }
+.money-investments { fill: var(--chart-investments); }
+.money-pensions { fill: var(--chart-pensions); }
+.money-locked { fill: var(--chart-locked); }
+.money-short { fill: var(--chart-short); }
 
 .chart-grid {
   stroke: var(--border);
@@ -1003,4 +1058,67 @@ ul.callout li + li {
 
 .plans .table-tight tbody th {
   white-space: nowrap;
+}
+
+/* ── Closed sections and long tables ───────────────────────────── */
+.fold {
+  margin: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+/* A sentence, not a row of controls: links and full stops stay together. */
+p.callout {
+  display: block;
+}
+
+/* A box inside a tab's box only takes room away from the tables. */
+[role="tabpanel"] > .card,
+[role="tabpanel"] > div > .card {
+  padding: 0;
+  border: 0;
+  margin-bottom: 1.5rem;
+}
+
+.card > :last-child {
+  margin-bottom: 0;
+}
+
+.table-compact .button {
+  padding: 0.15rem 0.6rem;
+}
+
+.card > .fold:first-child {
+  margin: 0;
+  border-top: 0;
+}
+
+.fold > summary {
+  padding: 0.5rem 0;
+  cursor: pointer;
+}
+
+.fold > summary > .fold-title {
+  display: inline;
+  margin: 0;
+}
+
+.fold > summary > h5.fold-title {
+  font-size: 1rem;
+}
+
+.fold-summary {
+  margin-left: 0.6rem;
+  color: var(--muted);
+}
+
+.table .cell-description {
+  min-width: 16rem;
+}
+
+.table .cell-counts {
+  min-width: 9rem;
+}
+
+.fold-body {
+  padding-bottom: 0.5rem;
 }

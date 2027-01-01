@@ -21,7 +21,6 @@ export function SavedLayoutsSection({ session }: { session: OpenSnapshot }) {
     ...doc.pdfLayouts.map((l) => ({ id: l.id, kind: "PDF" as const, name: l.name, provider: l.provider, createdAt: l.createdAt })),
     ...doc.csvLayouts.map((l) => ({ id: l.id, kind: "CSV" as const, name: l.name, provider: l.provider, createdAt: l.createdAt })),
   ];
-  if (rows.length === 0) return null;
 
   function remove(row: (typeof rows)[number]) {
     if (!controller) return;
@@ -33,7 +32,8 @@ export function SavedLayoutsSection({ session }: { session: OpenSnapshot }) {
     <section className="card" aria-labelledby="layouts-heading" data-testid="saved-layouts">
       <h2 id="layouts-heading">Saved statement layouts</h2>
       <p className="field-note">Column matching you have saved. Statements with the same layout are read with it automatically.</p>
-      <div className="table-wrap">
+      {rows.length === 0 && <p className="muted" data-testid="no-layouts">None yet. When you match a file&apos;s columns yourself, you can save the layout, and it appears here.</p>}
+      {rows.length > 0 && <div className="table-wrap">
         <table className="table table-compact">
           <thead>
             <tr>
@@ -60,7 +60,7 @@ export function SavedLayoutsSection({ session }: { session: OpenSnapshot }) {
             ))}
           </tbody>
         </table>
-      </div>
+      </div>}
     </section>
   );
 }

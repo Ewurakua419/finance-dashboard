@@ -25,3 +25,10 @@ it("gives every guided step something to do and something to expect", () => {
   expect(new Set(list.byHand.map((s) => s.id)).size).toBe(list.byHand.length);
   for (const s of list.byHand) expect([must(s.steps[0]).length > 0, s.expect.length > 0, s.places.every((p) => ["edge", "chrome", "app"].includes(p))]).toEqual([true, true, true]);
 });
+
+it("gives the passphrase of the sample file it hands out", () => {
+  const version = must(/workspace-v(\d+)\.hfw/.exec(at("tests/synthetic/write-pdfs.test.ts")))[1];
+  const given = [...JSON.stringify(list).matchAll(/SYNTHETIC fixture passphrase v(\d+)/g)].map((m) => m[1]);
+  expect(given.length).toBeGreaterThan(0);
+  expect(new Set(given)).toEqual(new Set([version]));
+});

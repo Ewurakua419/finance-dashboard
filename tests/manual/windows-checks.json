@@ -701,6 +701,38 @@
     "file": "tests/e2e/first-windows-run.spec.ts",
     "test": "browsers see no password box"
    }
+  ],
+  "128": [
+   {
+    "file": "tests/e2e/page-length.spec.ts",
+    "test": "files waiting and half-typed forms survive"
+   },
+   {
+    "file": "tests/e2e/page-length.spec.ts",
+    "test": "transactions show 25 at a time"
+   },
+   {
+    "file": "tests/e2e/page-length.spec.ts",
+    "test": "with its warnings in view"
+   }
+  ],
+  "129": [
+   {
+    "file": "tests/e2e/display.spec.ts",
+    "test": "matches the computer until a choice is made"
+   },
+   {
+    "file": "tests/e2e/display.spec.ts",
+    "test": "the choice is saved in the workspace"
+   },
+   {
+    "file": "tests/e2e/display.spec.ts",
+    "test": "prints light from a dark screen"
+   },
+   {
+    "file": "tests/e2e/display.spec.ts",
+    "test": "every word can be read in"
+   }
   ]
  },
  "byHand": [
@@ -720,7 +752,7 @@
    "steps": [
     "Choose New workspace. Use any name and the passphrase orbit lantern pebble quartz.",
     "Choose Save workspace, and save it in Documents.",
-    "Change the household name, choose Change name, then choose Save workspace again."
+    "On Overview, open the section with your household's name. Change the name, choose Change name, then choose Save workspace again."
    ],
    "expect": "The first save opens the normal Windows Save window. The second saves straight away, with no window. Both say \"Saved at\" and the time. If the Windows app downloads a file instead, choose Fail and say so in the note.",
    "ownerOnly": false
@@ -739,7 +771,7 @@
     6
    ],
    "steps": [
-    "Type a different household name and choose Change name, then close the window without saving.",
+    "Open that section on Overview again. Type a different name and choose Change name, then close the window without saving.",
     "Open the app again and choose Open workspace. Pick your file and type a wrong passphrase first, then the right one."
    ],
    "expect": "You are asked before it closes. Choose to stay once, then close it. The wrong passphrase is refused and the right one opens it.",
@@ -757,7 +789,7 @@
    ],
    "steps": [
     "With your file open in the app, copy sample-household.hfw over it in File Explorer, using the same name.",
-    "Change the household name in the app, choose Change name, then choose Save workspace.",
+    "Change the household name on Overview, choose Change name, then choose Save workspace.",
     "Save to a new file. In File Explorer, open Properties for that new file and tick Read-only. Change the name again and save."
    ],
    "expect": "The first save is refused because the file changed outside the app. The second fails with a clear reason. Neither says Saved.",
@@ -793,7 +825,7 @@
     46
    ],
    "steps": [
-    "Open sample-household.hfw (passphrase: SYNTHETIC fixture passphrase v10), or make a new workspace.",
+    "Open sample-household.hfw (passphrase: SYNTHETIC fixture passphrase v11), or make a new workspace.",
     "Go to Statements & accounts. Drag 06-other-bank.pdf and 09-scanned.pdf from the folder onto the upload area together."
    ],
    "expect": "Both are read, with 10 new transactions each. The scanned one can take a minute.",
@@ -816,7 +848,7 @@
    ],
    "steps": [
     "Turn off Wi-Fi, or unplug the network cable.",
-    "Close the Windows app and open it again. Open sample-household.hfw (passphrase: SYNTHETIC fixture passphrase v10).",
+    "Close the Windows app and open it again. Open sample-household.hfw (passphrase: SYNTHETIC fixture passphrase v11).",
     "Visit every page in the menu, and upload 01-lloyds-style-march.pdf.",
     "Turn the internet back on."
    ],
@@ -848,7 +880,7 @@
     86
    ],
    "steps": [
-    "Open sample-household.hfw (passphrase: SYNTHETIC fixture passphrase v10). Go to Assets & debts, then Valuation workbook, and export it.",
+    "Open sample-household.hfw (passphrase: SYNTHETIC fixture passphrase v11). Go to Assets & debts, then Valuation workbook, and export it.",
     "Open it in Excel. Choose Enable Editing. Change one yellow value and save.",
     "Import it back."
    ],
@@ -900,13 +932,16 @@
     "app"
    ],
    "covers": [
-    122
+    122,
+    128,
+    129
    ],
    "steps": [
     "With sample-household.hfw open, go through every page, and every tab in Pay & retirement.",
-    "Make the window narrow, then wide again."
+    "At the top of the page, change Display to Dark. Look through the pages again, then press Ctrl+P and look at the preview.",
+    "Close the print window. Make the app window narrow, then wide again."
    ],
-   "expect": "Nothing is cut off or overlapping. The retirement chart is readable and shows details as you point at it.",
+   "expect": "Nothing is cut off or overlapping, and everything is easy to read in both Light and Dark. The print preview is white with dark text. The retirement chart is readable and shows details as you point at it.",
    "ownerOnly": false
   },
   {

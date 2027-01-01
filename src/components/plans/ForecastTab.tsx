@@ -7,7 +7,9 @@ import { appendAudit } from "@/lib/workspace/document";
 import type { ForecastBasis, WorkspaceDocument } from "@/lib/workspace/schema";
 import type { OpenSnapshot } from "@/components/categories/common";
 import { useFlow } from "@/components/cashflow/common";
+import { Fold } from "@/components/common/Fold";
 import { downloadText, formatDate, plural } from "@/components/common/format";
+import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 import { useSessionController } from "@/components/session/SessionProvider";
 import { Feedback, fmt, fmtOrDash, useRun } from "./common";
 
@@ -60,6 +62,8 @@ export function ForecastTab({ session }: { session: OpenSnapshot }) {
   }, [doc, flow, start]);
   const c = f.currency;
   const due = f.months[0]?.lines.filter((l) => l.due) ?? [];
+  const more = useShowMore(f.months.length, 12);
+  const hiddenNegative = f.months.slice(more.shown).filter((m) => m.closing < 0).length;
 
   function basis(next: ForecastBasis) {
     run("Change forecast basis", (d, now) => ({ doc: setPlanningSettings(d, { ...d.planning, forecastBasis: next }, now), value: null }), next === "entered" ? "Showing only what you enter, with confirmed regular payments." : "Showing plans, confirmed regular payments and your normal month.");
@@ -161,7 +165,7 @@ export function ForecastTab({ session }: { session: OpenSnapshot }) {
             </tr>
           </thead>
           <tbody>
-            {f.months.map((m) => (
+            {f.months.slice(0, more.shown).map((m) => (
               <tr key={m.month} data-testid="forecast-month" data-month={m.month} data-negative={m.closing < 0 ? "yes" : "no"}>
                 <th scope="row">
                   {m.partial ? `Rest of ${month(m.month)}` : month(m.month)}
@@ -193,8 +197,9 @@ export function ForecastTab({ session }: { session: OpenSnapshot }) {
           </tbody>
         </table>
       </div>
+      <ShowMore more={more} noun="months" testId="months-show" hidden={hiddenNegative > 0 && <strong data-testid="months-hidden-negative">{plural(hiddenNegative, "month")} not shown {hiddenNegative === 1 ? "ends" : "end"} below zero.</strong>} />
 
-      <h3>Annual and quarterly bills</h3>
+      <Fold title="Annual and quarterly bills" testId="bills-fold" summary={f.annualBills.length === 0 ? "None" : `${plural(f.annualBills.length, "bill")}, ${fmt(f.sinkingFundMonthly, c)} a month to meet them evenly`}>
       {f.annualBills.length === 0 ? (
         <p className="muted" data-testid="forecast-bills-empty">No confirmed yearly or quarterly payments, and none planned.</p>
       ) : (
@@ -231,8 +236,9 @@ export function ForecastTab({ session }: { session: OpenSnapshot }) {
           </div>
         </>
       )}
+      </Fold>
 
-      <h3>Planned against your history</h3>
+      <Fold title="Planned against your history" testId="history-fold" summary={`${fmt(f.comparison.plannedOut, c)} planned out a month`}>
       <dl className="facts" data-testid="forecast-comparison">
         <div>
           <dt>Planned in, a month on average</dt>
@@ -252,6 +258,7 @@ export function ForecastTab({ session }: { session: OpenSnapshot }) {
         </div>
       </dl>
       {f.comparison.normalIn === null && <p className="field-note">Choose the months and method for normal figures in Assumptions to compare with your history.</p>}
+      </Fold>
 
       <div className="button-row">
         <button type="button" className="button button-secondary" onClick={exportCsv} data-testid="forecast-export">Export as CSV</button>

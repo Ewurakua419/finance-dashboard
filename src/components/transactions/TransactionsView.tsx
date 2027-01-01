@@ -13,6 +13,7 @@ import { categoryLabel, CategorySelect, StatusChip } from "@/components/categori
 import Link from "next/link";
 import { useSessionController } from "@/components/session/SessionProvider";
 import { formatDate, formatMagnitude, formatMinor, plural } from "@/components/common/format";
+import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 import { AddTransactionDialog } from "./AddTransactionDialog";
 
 type OpenSnapshot = Extract<SessionSnapshot, { kind: "open" }>;
@@ -20,8 +21,6 @@ type Period = "all" | "custom" | string; // a "YYYY-MM" month key
 type CountsAs = "all" | "matched" | "unresolved" | "owner" | Treatment;
 type StatusFilter = "all" | "attention" | CategoryStatus;
 const ATTENTION_STATUSES: readonly CategoryStatus[] = ["suggested", "needs-purpose", "pending-transfer", "pending-card", "cash"];
-
-export const PAGE_SIZE = 100;
 
 /**
  * Transactions (PRD §4.3, §6.4, §14): actual dates, Money in and Money out
@@ -37,7 +36,6 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
   const [to, setTo] = useState("");
   const [search, setSearch] = useState("");
   const [showHidden, setShowHidden] = useState(false);
-  const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [adding, setAdding] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
@@ -89,9 +87,8 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
     });
   }, [doc, filter, countsAs, status, categoryFilter, classes]);
   const totals = useMemo(() => totalsByCurrency(rows), [rows]);
-  const pages = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
-  const current = Math.min(page, pages - 1);
-  const shown = rows.slice(current * PAGE_SIZE, (current + 1) * PAGE_SIZE);
+  const more = useShowMore(rows.length, 25);
+  const shown = rows.slice(0, more.shown);
   const accounts = useMemo(() => new Map(doc.accounts.map((a) => [a.id as string, a])), [doc.accounts]);
   const statements = useMemo(() => new Map(doc.statements.map((s) => [s.id as string, s])), [doc.statements]);
   const selectedManual = rows.filter((t) => selected.has(t.id) && t.origin === "manual").map((t) => t.id);
@@ -131,7 +128,7 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
   function change<T>(set: (v: T) => void) {
     return (v: T) => {
       set(v);
-      setPage(0);
+      more.reset();
     };
   }
 
@@ -284,19 +281,17 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
         ) : (
           <>
             <div className="table-wrap">
-              <table className="table" data-testid="transaction-table">
+              <table className="table table-compact" data-testid="transaction-table">
                 <thead>
                   <tr>
                     <th scope="col"><span className="visually-hidden">Select</span></th>
                     <th scope="col">Date</th>
-                    <th scope="col">Account</th>
-                    <th scope="col">Description</th>
+                    <th scope="col">Description and account</th>
                     <th scope="col" className="num">Money in</th>
                     <th scope="col" className="num">Money out</th>
                     <th scope="col" className="num">Balance</th>
                     <th scope="col">Category</th>
                     <th scope="col">Counts as</th>
-                    <th scope="col">Source</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -312,10 +307,10 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
                           {t.dateBasis === "posting" && <div className="field-note">posting date (no transaction date given)</div>}
                           {t.postedDate && t.postedDate !== t.date && <div className="field-note">posted {formatDate(t.postedDate)}</div>}
                         </td>
-                        <td>{a ? accountLabel(a) : <span className="badge badge-warn">Unassigned</span>}</td>
-                        <td className="cell-wrap">
+                        <td className="cell-wrap cell-description">
                           {t.description}
                           {t.typeCode && <span className="badge">{t.typeCode}</span>}
+                          <div className="field-note">{a ? accountLabel(a) : <span className="badge badge-warn">Unassigned</span>} · {source(t)}</div>
                           {t.reference && <div className="field-note">Ref {t.reference}</div>}
                           {t.duplicateOf && <div className="field-note">Already counted from another statement, so not counted again</div>}
                         </td>
@@ -352,7 +347,7 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
                             );
                           })()}
                         </td>
-                        <td data-testid="counts-as">
+                        <td className="cell-counts" data-testid="counts-as">
                           {t.duplicateOf === null && classes.get(t.id) && (() => {
                             const c = classes.get(t.id);
                             if (!c) return null;
@@ -374,20 +369,13 @@ export function TransactionsView({ session }: { session: OpenSnapshot }) {
                             );
                           })()}
                         </td>
-                        <td className="cell-wrap field-note">{source(t)}</td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
             </div>
-            {pages > 1 && (
-              <div className="toolbar" aria-label="Pages">
-                <button type="button" className="button button-secondary" disabled={current === 0} onClick={() => setPage(current - 1)}>Previous</button>
-                <span data-testid="page-info">Page {current + 1} of {pages} ({rows.length.toLocaleString("en-GB")} transactions)</span>
-                <button type="button" className="button button-secondary" disabled={current >= pages - 1} onClick={() => setPage(current + 1)} data-testid="next-page">Next</button>
-              </div>
-            )}
+            <ShowMore more={more} noun="transactions" testId="transactions-show" />
           </>
         )}
       </section>

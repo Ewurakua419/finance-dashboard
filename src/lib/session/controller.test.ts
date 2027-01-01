@@ -516,4 +516,33 @@ describe("changes and undo (Phase 2)", () => {
     expect(session.setImportMode("review")).toEqual({ ok: true });
     expect(asOpen(snap()).document.settings.importMode).toBe("review");
   });
+
+  it("keeps a display choice made before a workspace exists, through undo, lock and close", async () => {
+    const { session, snap } = setup();
+    expect(snap().display).toBe("system");
+    expect(session.setDisplayMode("dark")).toEqual({ ok: true });
+    expect(snap().display).toBe("dark");
+    await session.createWorkspace("SYNTHETIC", PASS, PASS);
+    expect(asOpen(snap()).document.settings.display).toBe("dark");
+    session.apply("Add SYNTHETIC Sam", person("SYNTHETIC Sam"));
+    session.setDisplayMode("light");
+    session.undo();
+    expect(asOpen(snap()).document.persons).toEqual([]);
+    expect(snap().display).toBe("light");
+    expect(asOpen(snap()).dirty).toBe(true);
+    await session.lock();
+    expect(snap()).toMatchObject({ kind: "locked", display: "light" });
+    // The workspace decides once it is open again.
+    session.setDisplayMode("dark");
+    await session.unlock(PASS);
+    expect(snap().display).toBe("light");
+    session.closeWorkspace();
+    expect(snap()).toMatchObject({ kind: "no-workspace", display: "light" });
+  });
+
+  it("refuses an unknown display choice and changes nothing", async () => {
+    const { session, snap } = await created();
+    expect(session.setDisplayMode("sepia" as never)).toMatchObject({ ok: false });
+    expect(snap().display).toBe("system");
+  });
 });

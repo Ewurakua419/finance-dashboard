@@ -25,6 +25,7 @@ import { isReviewDue } from "@/components/scenarios/working";
 import { fmt, useFlow } from "@/components/cashflow/common";
 import { MonthlyCards } from "@/components/cashflow/UseOfIncomeTab";
 import { useSession, useSessionController } from "@/components/session/SessionProvider";
+import { Fold } from "@/components/common/Fold";
 import { formatDate, formatMinor, plural } from "@/components/common/format";
 
 function HouseholdCard() {
@@ -44,7 +45,7 @@ function HouseholdCard() {
 
   return (
     <section className="card" aria-labelledby="household-heading" data-testid="household-card">
-      <h2 id="household-heading">{session.document.household.nickname}</h2>
+      <Fold level={2} id="household-heading" title={session.document.household.nickname} testId="household-fold" summary="Household name, people and currency">
       <dl className="facts">
         <dt>Reporting currency</dt>
         <dd>Pounds sterling (GBP)</dd>
@@ -68,6 +69,7 @@ function HouseholdCard() {
           {message}
         </p>
       )}
+      </Fold>
     </section>
   );
 }
@@ -90,7 +92,7 @@ function RecordsCard({ doc }: { doc: WorkspaceDocument }) {
   const counted = doc.transactions.filter((t) => t.duplicateOf === null).length;
   return (
     <section className="card" aria-labelledby="records-heading" data-testid="records-summary">
-      <h2 id="records-heading">Records</h2>
+      <Fold level={2} id="records-heading" title="Records" testId="records-fold" summary={`${plural(doc.accounts.length, "account")}, ${plural(doc.statements.length, "statement")}, ${plural(counted, "transaction")}`}>
       <dl className="facts">
         <dt>Accounts</dt>
         <dd>{plural(doc.accounts.length, "account")}</dd>
@@ -99,6 +101,10 @@ function RecordsCard({ doc }: { doc: WorkspaceDocument }) {
         <dt>Transactions</dt>
         <dd>{plural(counted, "transaction")}</dd>
       </dl>
+      <p>
+        <Link href="/accounts/">Statements &amp; accounts</Link> · <Link href="/transactions/">Income &amp; spending</Link>
+      </p>
+      </Fold>
       {(problems > 0 || unassigned > 0) && (
         <p className="callout" data-testid="records-attention">
           {problems > 0 && `${plural(problems, "statement")} imported with problems. `}
@@ -106,9 +112,6 @@ function RecordsCard({ doc }: { doc: WorkspaceDocument }) {
           <Link href="/accounts/">Review them</Link>
         </p>
       )}
-      <p>
-        <Link href="/accounts/">Statements &amp; accounts</Link> · <Link href="/transactions/">Income &amp; spending</Link>
-      </p>
     </section>
   );
 }
@@ -142,12 +145,14 @@ function MoneyCard({ doc }: { doc: WorkspaceDocument }) {
   const flows = useMemo(() => accountCashFlow(doc, range, basis).filter((f) => f.count > 0), [doc, range, basis]);
   const commitments = useMemo(() => upcomingCommitments(repaymentViews(doc, localToday(), reconciliations)), [doc, reconciliations]);
   const attention = reconciliations.filter(needsAttention).length;
+  const undecided = useMemo(() => rowsNeedingAttention(doc, range), [doc, range]);
+  const waiting = undecided.reduce((n, g) => n + g.ids.length, 0);
   const unresolvedLinks = totals.reduce((n, t) => n + t.unresolvedCount, 0);
   if (doc.transactions.length === 0) return null;
 
   return (
     <section className="card" aria-labelledby="money-heading" data-testid="money-card">
-      <h2 id="money-heading">Household money</h2>
+      <Fold level={2} id="money-heading" title="Household money" testId="money-fold" summary={`${range ? formatMonthLabel(range.from) : "All dates"}: ` + totals.map((t) => `spending ${formatMinor(t.netSpending, t.currency)}, income ${formatMinor(t.income, t.currency)}`).join("; ")}>
       <div className="toolbar">
         <label className="inline-select">
           Period{" "}
@@ -202,21 +207,6 @@ function MoneyCard({ doc }: { doc: WorkspaceDocument }) {
         );
       })}
       <CategoriesSummary doc={doc} range={range} month={range ? period : monthKey(localToday())} />
-      {(attention > 0 || unresolvedLinks > 0) && (
-        <p className="callout" data-testid="money-attention">
-          {attention > 0 && (
-            <>
-              {plural(attention, "statement")} need reconciliation. <Link href="/reconciliation/">View details</Link>.{" "}
-            </>
-          )}
-          {unresolvedLinks > 0 && (
-            <>
-              {plural(unresolvedLinks, "transaction")} look like transfers or repayments whose other side isn&apos;t imported.{" "}
-              <Link href="/reconciliation/#matches">Review matches</Link>.
-            </>
-          )}
-        </p>
-      )}
       {coverage.length > 0 && (
         <ul className="comments-list" data-testid="money-coverage">
           {coverage.map((c) => (
@@ -283,6 +273,28 @@ function MoneyCard({ doc }: { doc: WorkspaceDocument }) {
           </div>
         </>
       )}
+      </Fold>
+      {(attention > 0 || unresolvedLinks > 0) && (
+        <p className="callout" data-testid="money-attention">
+          {attention > 0 && (
+            <>
+              {plural(attention, "statement")} need reconciliation. <Link href="/reconciliation/">View details</Link>.{" "}
+            </>
+          )}
+          {unresolvedLinks > 0 && (
+            <>
+              {plural(unresolvedLinks, "transaction")} look like transfers or repayments whose other side isn&apos;t imported.{" "}
+              <Link href="/reconciliation/#matches">Review matches</Link>.
+            </>
+          )}
+        </p>
+      )}
+      {waiting > 0 && (
+        <p className="callout" data-testid="overview-needs-attention">
+          {plural(waiting, "transaction")} need a decision: {undecided.map((g) => `${ATTENTION_TEXT[g.reason].title.toLowerCase()} (${g.ids.length})`).join("; ")}.{" "}
+          <Link href="/transactions/#attention">Review them</Link>.
+        </p>
+      )}
     </section>
   );
 }
@@ -291,10 +303,8 @@ function MoneyCard({ doc }: { doc: WorkspaceDocument }) {
 function CategoriesSummary({ doc, range, month }: { doc: WorkspaceDocument; range: DateRange | null; month: string }) {
   const spending = useMemo(() => spendingByCategory(doc, range), [doc, range]);
   const giving = useMemo(() => givingReport(doc, range).filter((g) => g.net !== 0), [doc, range]);
-  const attention = useMemo(() => rowsNeedingAttention(doc, range), [doc, range]);
   const budgets = useMemo(() => budgetsVsActual(doc, month), [doc, month]);
-  const waiting = attention.reduce((n, g) => n + g.ids.length, 0);
-  if (spending.length === 0 && giving.length === 0 && waiting === 0 && budgets.length === 0) return null;
+  if (spending.length === 0 && giving.length === 0 && budgets.length === 0) return null;
   return (
     <div data-testid="overview-categories">
       {spending.map((b) => {
@@ -330,12 +340,6 @@ function CategoriesSummary({ doc, range, month }: { doc: WorkspaceDocument; rang
             ))}
           </ul>
         </>
-      )}
-      {waiting > 0 && (
-        <p className="callout" data-testid="overview-needs-attention">
-          {plural(waiting, "transaction")} need a decision: {attention.map((g) => `${ATTENTION_TEXT[g.reason].title.toLowerCase()} (${g.ids.length})`).join("; ")}.{" "}
-          <Link href="/transactions/#attention">Review them</Link>.
-        </p>
       )}
     </div>
   );
@@ -410,7 +414,7 @@ function PlansCard({ doc }: { doc: WorkspaceDocument }) {
   const c = overview.currency;
   return (
     <section className="card" aria-labelledby="plans-overview-heading" data-testid="overview-plans">
-      <h2 id="plans-overview-heading">Goals and the months ahead</h2>
+      <Fold level={2} id="plans-overview-heading" title="Goals and the months ahead" testId="plans-fold" summary={`${formatMinor(overview.total.stillNeeded, c)} still needed`}>
       <div className="totals-grid">
         {overview.education.goals > 0 && <Tile testId="overview-education-needed" label="Education funds still needed" value={formatMinor(overview.education.stillNeeded, c)} note={`${formatMinor(overview.education.saved, c)} set aside`} />}
         <Tile testId="overview-goals-needed" label="All goals: still needed" value={formatMinor(overview.total.stillNeeded, c)} note={plural(overview.total.goals, "active goal")} />
@@ -421,6 +425,12 @@ function PlansCard({ doc }: { doc: WorkspaceDocument }) {
         <Link href="/plans/">Children and goals</Link> · <Link href="/plans/#forecast">Forward cash flow</Link> · <Link href="/plans/#assumptions">Assumptions</Link> ·{" "}
         <Link href="/scenarios/">Compare decisions</Link>
       </p>
+      </Fold>
+      {forecast.firstShortfall && (
+        <p className="callout" data-testid="overview-forecast-warning">
+          Cash goes below zero in {formatMonthLabel(`${forecast.firstShortfall}-01` as LocalDate)} on your current plans. <Link href="/plans/#forecast">See the forecast</Link>.
+        </p>
+      )}
       {reviews > 0 && (
         <p className="callout" data-testid="overview-decisions-due">
           {plural(reviews, "decision")} to look at again. <Link href="/scenarios/#decisions">See {reviews === 1 ? "it" : "them"}</Link>.
@@ -441,7 +451,7 @@ function PayCard({ doc }: { doc: WorkspaceDocument }) {
   const soon = doc.jobs.filter((j) => j.deadline !== null && j.deadline >= today && j.deadline <= addMonths(today, DEADLINE_MONTHS));
   return (
     <section className="card" aria-labelledby="pay-overview-heading" data-testid="overview-pay">
-      <h2 id="pay-overview-heading">Pay and retirement</h2>
+      <Fold level={2} id="pay-overview-heading" title="Pay and retirement" testId="pay-fold" summary={pay ? `${formatMinor(pay.takeHome, "GBP")} take-home a year` : undefined}>
       <div className="totals-grid">
         {pay && <Tile testId="overview-take-home" label="Take-home pay a year" value={formatMinor(pay.takeHome, "GBP")} note={`Estimated on ${pay.year} tax rules`} />}
         {retirement && <Tile testId="overview-retirement" label="Retirement: first year not covered" value={retirement.firstShortfall ?? "None"} note="On your own assumptions" />}
@@ -449,6 +459,12 @@ function PayCard({ doc }: { doc: WorkspaceDocument }) {
       <p>
         <Link href="/pay/">Pay and tax</Link> · <Link href="/pay/#choices">Pension choices</Link> · <Link href="/pay/#retirement">Retirement</Link>
       </p>
+      </Fold>
+      {retirement?.firstShortfall && (
+        <p className="callout" data-testid="overview-retirement-warning">
+          Your retirement plan doesn&apos;t cover every cost from {retirement.firstShortfall}. <Link href="/pay/#retirement">See the plan</Link>.
+        </p>
+      )}
       {soon.map((j) => (
         <p className="callout" key={j.id} data-testid="overview-pension-deadline">
           The deadline for changing pension contributions at &quot;{j.name}&quot; is {formatDate(j.deadline)}.
@@ -478,13 +494,17 @@ export function OverviewContent() {
 
   return (
     <>
+      {session.kind === "open" && (
+        <>
+          <PositionCard doc={session.document} />
+          <CashflowCard doc={session.document} />
+          <MoneyCard doc={session.document} />
+          <PlansCard doc={session.document} />
+          <PayCard doc={session.document} />
+          <RecordsCard doc={session.document} />
+        </>
+      )}
       <HouseholdCard key={session.kind === "open" ? session.document.household.id : "none"} />
-      {session.kind === "open" && <RecordsCard doc={session.document} />}
-      {session.kind === "open" && <MoneyCard doc={session.document} />}
-      {session.kind === "open" && <CashflowCard doc={session.document} />}
-      {session.kind === "open" && <PositionCard doc={session.document} />}
-      {session.kind === "open" && <PlansCard doc={session.document} />}
-      {session.kind === "open" && <PayCard doc={session.document} />}
     </>
   );
 }

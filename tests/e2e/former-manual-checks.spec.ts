@@ -32,6 +32,7 @@ test("10, 13: a file changed elsewhere is never overwritten, and a backup copy l
   };
   const size = (name: string) => page.evaluate((n) => window.__fsa.files.get(n)?.lastModified, name);
   const [original, backup] = [await size("household.hfw"), await size("backup.hfw")];
+  await page.getByTestId("household-fold-open").click();
   await rename("SYNTHETIC second name");
   await page.getByTestId("save-workspace").click();
   await expect(status(page)).toContainText("Saved at");
@@ -232,7 +233,7 @@ test("80: something with no value is missing, never zero, and the total says it'
   await expect(page.getByTestId("position-exclusions")).toContainText("SYNTHETIC no value");
 });
 
-for (let version = 1; version <= 10; version += 1) {
+for (let version = 1; version <= 11; version += 1) {
   test(`64, 74, 88, 103, 118: a workspace saved by data version ${version} opens and shows every page`, async ({ page }) => {
     const errors: string[] = [];
     page.on("pageerror", (e) => void errors.push(String(e)));

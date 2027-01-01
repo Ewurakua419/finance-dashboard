@@ -145,8 +145,13 @@ test("§11.7: retirement year by year, what could go differently, and the chart"
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("chart-tip")).toHaveCount(0);
 
+  // Ten years at a time; the chart above already shows them all.
+  await expect(years).toHaveCount(10);
+  await page.getByTestId("years-show-all").click();
   const plan = await years.count();
+  expect(plan).toBeGreaterThan(20);
   await page.getByTestId("retirement-view").selectOption("longer");
+  // "Show all" still means all when the plan gets longer.
   expect(await years.count()).toBe(plan + 5);
 
   // Much higher costs can't be covered, and it says when.

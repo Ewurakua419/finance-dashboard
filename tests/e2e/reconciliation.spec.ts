@@ -61,6 +61,7 @@ test("I-4: the owner is told about the automatic match, keeps it, and spending i
   await expect(notice).toBeHidden();
 
   await nav(page, "Overview");
+  await page.getByTestId("money-fold-open").click();
   const money = page.getByTestId("money-card");
   await expect(money.getByTestId("total-spending")).toContainText("£500.00");
   await expect(money.getByTestId("total-income")).toContainText("£0.00");
@@ -146,6 +147,8 @@ test("reconciliation tabs work from the keyboard and from a link", async ({ page
   await start(page);
   await upload(page, LLOYDS);
   await nav(page, "Reconciliation");
+  // Statements & accounts has a "statements" tab too: wait for the new page.
+  await expect(page.getByTestId("tab-matches")).toBeVisible();
   const first = page.getByTestId("tab-statements");
   await first.focus();
   await page.keyboard.press("ArrowRight");

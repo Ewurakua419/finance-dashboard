@@ -141,6 +141,7 @@ test("the owner adds a category, sets a monthly amount and sees it beside actual
   await expect(page.getByTestId("budget-table")).toContainText("£10.00 less than your monthly amount");
 
   await nav(page, "Overview");
+  await page.getByTestId("money-fold-open").click();
   await page.getByTestId("money-period").selectOption("2026-03");
   await expect(page.getByTestId("overview-top-categories")).toContainText("Groceries");
   await expect(page.getByTestId("overview-budgets")).toContainText("£10.00 less than your monthly amount");

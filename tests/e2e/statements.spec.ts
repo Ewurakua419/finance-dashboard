@@ -58,6 +58,7 @@ test("I-2 / I-2A: template import with checks, then re-upload adds nothing; undo
 
   await page.getByTestId("undo").click(); // the re-upload added nothing, so Undo reverses the first import
   await expect(page.getByTestId("no-statements")).toBeVisible();
+  await page.getByTestId("tab-accounts").click();
   await expect(page.getByTestId("no-accounts")).toBeVisible();
 });
 
@@ -79,11 +80,13 @@ test("HSBC-style file is unassigned until moved; deleting a statement can be und
   await expect(results(page)).toContainText("no account yet");
   await expect(page.getByTestId("statement-row")).toContainText("account not chosen yet");
 
+  await page.getByTestId("tab-accounts").click();
   await page.getByTestId("add-account").click();
   await page.getByTestId("account-nickname").fill("SYNTHETIC HSBC current");
   await page.getByTestId("save-account").click();
   await expect(page.getByTestId("account-row")).toHaveCount(1);
 
+  await page.getByTestId("tab-statements").click();
   await page.getByTestId("statement-row").getByRole("checkbox").check();
   await page.getByTestId("move-to").selectOption({ label: "SYNTHETIC HSBC current" });
   await page.getByTestId("move-statements").click();
@@ -128,12 +131,14 @@ test("review mode, people and joint owners, manual entry with duplicate warning,
   await page.getByTestId("import-staged").click();
   await expect(page.getByTestId("statement-row")).toContainText("transactions only");
 
+  await page.getByTestId("tab-people").click();
   for (const name of ["SYNTHETIC Sam", "SYNTHETIC Alex"]) {
     await page.getByTestId("add-person").click();
     await page.getByTestId("person-name").fill(name);
     await page.getByTestId("save-person").click();
   }
   await expect(page.getByTestId("person-row")).toHaveCount(2);
+  await page.getByTestId("tab-accounts").click();
   await page.getByTestId("edit-account").click();
   await page.getByTestId("account-owner").nth(0).check();
   await page.getByTestId("account-owner").nth(1).check();
@@ -144,8 +149,8 @@ test("review mode, people and joint owners, manual entry with duplicate warning,
   const first = page.getByTestId("transaction-row").first();
   const dateText = (await first.locator("td").nth(1).innerText()).split("\n")[0] ?? "";
   const [d, m, y] = dateText.split("/");
-  const outCell = (await first.locator("td").nth(5).innerText()).replace(/[£,]/g, "");
-  const inCell = (await first.locator("td").nth(4).innerText()).replace(/[£,]/g, "");
+  const outCell = (await first.locator("td").nth(4).innerText()).replace(/[£,]/g, "");
+  const inCell = (await first.locator("td").nth(3).innerText()).replace(/[£,]/g, "");
   await page.getByTestId("add-transaction").click();
   await page.getByTestId("txn-date").fill(`${y}-${m}-${d}`);
   await page.getByTestId("txn-description").fill("SYNTHETIC cash");

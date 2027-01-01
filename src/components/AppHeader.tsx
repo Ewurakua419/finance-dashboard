@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { DisplayControl } from "./DisplayControl";
 
 const NAV_ITEMS = [
   { href: "/", label: "Overview" },
@@ -17,6 +18,7 @@ export function AppHeader() {
   return (
     <header className="app-header">
       <span className="app-name">Household Finance</span>
+      <DisplayControl />
       <nav aria-label="Main">
         <ul className="nav-list">
           {NAV_ITEMS.map((item) => (

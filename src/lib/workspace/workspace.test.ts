@@ -160,7 +160,7 @@ describe("migrations (PRD §2.3)", () => {
     expect(result).toMatchObject({ fromVersion: 1, migrated: true });
     const upgraded = validateWorkspaceDocument(result.document);
     expect(upgraded.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(upgraded.settings).toEqual({ autoLockMinutes: 10, importMode: "automatic" });
+    expect(upgraded.settings).toEqual({ autoLockMinutes: 10, importMode: "automatic", display: "system" });
     expect(upgraded.pdfLayouts).toEqual([]);
     expect(upgraded.accounts).toEqual([]);
     expect(upgraded.statements).toEqual([]);

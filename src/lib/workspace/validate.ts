@@ -109,6 +109,7 @@ import {
   CSV_AMOUNT_SIGNS,
   CSV_DATE_ORDERS,
   CURRENT_SCHEMA_VERSION,
+  DISPLAY_MODES,
   DATE_BASES,
   DESCRIPTION_MAX_LENGTH,
   FILE_NAME_MAX_LENGTH,
@@ -168,6 +169,7 @@ import {
   type StatementFieldKey,
   type StatementFieldValue,
   type StatementKind,
+  type DisplayMode,
   type ImportMode,
   type WorkspaceDocument,
   type WorkspaceSettings,
@@ -408,10 +410,11 @@ function person(value: unknown, path: string): Person {
 }
 
 function settings(value: unknown, path: string): WorkspaceSettings {
-  const o = object(value, path, ["autoLockMinutes", "importMode"]);
+  const o = object(value, path, ["autoLockMinutes", "importMode", "display"]);
   return {
     autoLockMinutes: integer(o.autoLockMinutes, `${path}.autoLockMinutes`, AUTO_LOCK_MIN_MINUTES, AUTO_LOCK_MAX_MINUTES),
     importMode: oneOf<ImportMode>(o.importMode, `${path}.importMode`, IMPORT_MODES),
+    display: oneOf<DisplayMode>(o.display, `${path}.display`, DISPLAY_MODES),
   };
 }
 

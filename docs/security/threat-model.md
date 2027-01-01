@@ -82,7 +82,7 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | Attacker lowers the work factor or flips flags in the header | Whole header authenticated as GCM additional data; opening refuses < 600,000 or > 10,000,000 iterations and unknown algorithm ids or flags | ✅ Phase 1 |
 | Key bytes readable by script | WebCrypto `extractable: false`; PBKDF2 output wiped after import | ✅ Phase 1 (tested) |
 | Compatibility with the PRD's prior workspace format | Format v1 is this app's own. **Prior-format compatibility can't be verified without that format's specification or a sample file**; owner to supply a synthetic sample if needed | ⚠️ open |
-| Plaintext left in browser storage | Lint bans `localStorage`/`sessionStorage`/`indexedDB`; e2e asserts storage and cookies stay empty | ✅ tested |
+| Plaintext left in browser storage | Lint bans `localStorage`/`sessionStorage`/`indexedDB`; e2e asserts storage and cookies stay empty. The light or dark choice is kept in the encrypted workspace too (D92) | ✅ tested |
 | Weak randomness | IDs use `crypto.randomUUID`; lint bans `Math.random` in app code | ✅ |
 | Tampered or truncated workspace accepted | GCM tag verification; 256 MiB file limit; 512 MiB decompression limit (zip-bomb test); refused with a plain message, current workspace untouched | ✅ Phase 1 (unit + e2e damaged-file tests) |
 

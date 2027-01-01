@@ -9,7 +9,8 @@ import { normalAccessDate, PENSION_INCOME_LABELS, profileOf, removePensionIncome
 import { appendAudit } from "@/lib/workspace/document";
 import type { Asset, WorkspaceDocument } from "@/lib/workspace/schema";
 import type { OpenSnapshot } from "@/components/categories/common";
-import { downloadText, formatDate } from "@/components/common/format";
+import { downloadText, formatDate, plural } from "@/components/common/format";
+import { ShowMore, useShowMore } from "@/components/common/ShowMore";
 import { Feedback, fmt, useRun, type Run } from "@/components/plans/common";
 import { useSessionController } from "@/components/session/SessionProvider";
 import { longMonth, messageOf, nameOf, Notes, Tile, wholeMoney, workers } from "./fields";
@@ -86,6 +87,8 @@ function verdict(r: RetirementRun, doc: WorkspaceDocument): string {
 function YearTable({ run, doc }: { run: RetirementRun; doc: WorkspaceDocument }) {
   const c = doc.household.reportingCurrency;
   const people = doc.retirement?.people.map((p) => p.personId) ?? [];
+  const more = useShowMore(run.years.length, 10);
+  const hiddenShort = run.years.slice(more.shown).filter((y) => y.shortfall > 0).length;
   const cell = (n: number) => (n === 0 ? "—" : wholeMoney(n, c));
   const columns: [string, (y: RetirementYear) => number][] = [
     ["Pay after tax", (y) => y.pay],
@@ -100,26 +103,29 @@ function YearTable({ run, doc }: { run: RetirementRun; doc: WorkspaceDocument })
     ["In today's money", (y) => y.totalToday],
   ];
   return (
-    <div className="table-wrap">
-      {people.length > 1 && <p className="field-note">Ages are in this order: {people.map((id) => nameOf(doc, id)).join(", ")}.</p>}
-      <table className="table table-compact table-tight" data-testid="retirement-years">
-        <thead>
-          <tr><th scope="col">Tax year</th><th scope="col" className="num">{people.length > 1 ? "Ages" : "Age"}</th>{columns.map(([h]) => <th scope="col" className="num" key={h}>{h}</th>)}</tr>
-        </thead>
-        <tbody>
-          {run.years.map((y, i) => (
-            <tr key={y.start} data-testid="retirement-year" data-short={y.shortfall > 0 ? "yes" : "no"}>
-              <th scope="row">
-                {y.year}
-                {y.phase !== run.years[i - 1]?.phase && <div className="field-note">{PHASE_LABELS[y.phase]}</div>}
-              </th>
-              <td className="num">{people.map((id) => y.ages.find((a) => a.personId === id)?.age ?? "—").join(", ")}</td>
-              {columns.map(([h, f]) => <td className="num" key={h}>{h === "Not covered" && f(y) > 0 ? <strong>{cell(f(y))}</strong> : cell(f(y))}</td>)}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <>
+      <div className="table-wrap">
+        {people.length > 1 && <p className="field-note">Ages are in this order: {people.map((id) => nameOf(doc, id)).join(", ")}.</p>}
+        <table className="table table-compact table-tight" data-testid="retirement-years">
+          <thead>
+            <tr><th scope="col">Tax year</th><th scope="col" className="num">{people.length > 1 ? "Ages" : "Age"}</th>{columns.map(([h]) => <th scope="col" className="num" key={h}>{h}</th>)}</tr>
+          </thead>
+          <tbody>
+            {run.years.slice(0, more.shown).map((y, i) => (
+              <tr key={y.start} data-testid="retirement-year" data-short={y.shortfall > 0 ? "yes" : "no"}>
+                <th scope="row">
+                  {y.year}
+                  {y.phase !== run.years[i - 1]?.phase && <div className="field-note">{PHASE_LABELS[y.phase]}</div>}
+                </th>
+                <td className="num">{people.map((id) => y.ages.find((a) => a.personId === id)?.age ?? "—").join(", ")}</td>
+                {columns.map(([h, f]) => <td className="num" key={h}>{h === "Not covered" && f(y) > 0 ? <strong>{cell(f(y))}</strong> : cell(f(y))}</td>)}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <ShowMore more={more} noun="years" testId="years-show" hidden={hiddenShort > 0 && <strong data-testid="years-hidden-short">{plural(hiddenShort, "year")} not shown {hiddenShort === 1 ? "has" : "have"} costs that aren&apos;t covered.</strong>} />
+    </>
   );
 }
 
@@ -230,7 +236,7 @@ export function RetirementTab({ session, onPay }: { session: OpenSnapshot; onPay
     return (
       <section aria-labelledby="retirement-heading">
         <h2 id="retirement-heading">Retirement</h2>
-        <p className="callout" data-testid="retirement-no-people">Add the adults in your household in <Link href="/accounts/">Statements &amp; accounts</Link> first.</p>
+        <p className="callout" data-testid="retirement-no-people">Add the adults in your household in <Link href="/accounts/#people">Statements &amp; accounts → People</Link> first.</p>
       </section>
     );
   }

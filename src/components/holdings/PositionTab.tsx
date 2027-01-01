@@ -4,10 +4,19 @@ import { useMemo, useState } from "react";
 import { addDays, isLocalDate, type LocalDate } from "@/lib/dates";
 import { GROUP_LABELS, positionAt, positionChange, type HoldingGroup, type HoldingValue } from "@/lib/holdings";
 import type { OpenSnapshot } from "@/components/categories/common";
-import { formatDate } from "@/components/common/format";
+import { Fold } from "@/components/common/Fold";
+import { formatDate, plural } from "@/components/common/format";
 import { fmt, fmtOrDash, today, useContext } from "./common";
 
 const GROUP_ORDER: readonly HoldingGroup[] = ["cash", "savings-restricted", "investments", "pensions", "property", "other-assets", "mortgages", "cards", "loans", "other-debts"];
+
+/** "2 items: £12,000.00", and how many of them have no value. */
+function groupSummary(items: readonly HoldingValue[], currency: string): string {
+  const missing = items.filter((i) => i.converted === null).length;
+  const total = fmt(items.reduce((n, i) => n + (i.converted ?? 0), 0), currency);
+  if (missing === items.length) return `${plural(items.length, "item")}, no value yet`;
+  return `${plural(items.length, "item")}: ${total}${missing > 0 ? `, ${missing} without a value` : ""}`;
+}
 
 function ItemRow({ item, currency }: { item: HoldingValue; currency: string }) {
   return (
@@ -120,12 +129,20 @@ export function PositionTab({ session }: { session: OpenSnapshot }) {
         )}
       </section>
 
+      {position.exclusions.length > 0 && (
+        <section data-testid="position-exclusions">
+          <h2>Left out of the totals</h2>
+          <ul className="comments-list">
+            {position.exclusions.map((e) => <li key={e.name}>{e.name}: {e.reason}</li>)}
+          </ul>
+        </section>
+      )}
+
       {GROUP_ORDER.map((g) => {
         const items = position.items.filter((i) => i.group === g);
         if (items.length === 0) return null;
         return (
-          <section key={g} data-testid={`position-group-${g}`}>
-            <h2>{GROUP_LABELS[g]}</h2>
+          <Fold key={g} level={2} title={GROUP_LABELS[g]} testId={`position-group-${g}`} summary={groupSummary(items, currency)}>
             <div className="table-wrap">
               <table className="table">
                 <thead>
@@ -141,13 +158,12 @@ export function PositionTab({ session }: { session: OpenSnapshot }) {
                 </tbody>
               </table>
             </div>
-          </section>
+          </Fold>
         );
       })}
 
       {position.property.length > 0 && (
-        <section data-testid="position-property">
-          <h2>Property equity</h2>
+        <Fold level={2} title="Property equity" testId="position-property" summary={plural(position.property.length, "property", "properties")}>
           <div className="table-wrap">
             <table className="table">
               <thead>
@@ -175,20 +191,10 @@ export function PositionTab({ session }: { session: OpenSnapshot }) {
               </tbody>
             </table>
           </div>
-        </section>
+        </Fold>
       )}
 
-      {position.exclusions.length > 0 && (
-        <section data-testid="position-exclusions">
-          <h2>Left out of the totals</h2>
-          <ul className="comments-list">
-            {position.exclusions.map((e) => <li key={e.name}>{e.name}: {e.reason}</li>)}
-          </ul>
-        </section>
-      )}
-
-      <section className="card" data-testid="position-change">
-        <h2>Change over a period</h2>
+      <Fold level={2} title="Change over a period" testId="position-change" summary="Compare two dates">
         <div className="toolbar">
           <label className="inline-select">
             From <input type="date" value={fromText} max={asOf} onChange={(e) => setFrom(e.target.value)} data-testid="change-from" />
@@ -215,7 +221,7 @@ export function PositionTab({ session }: { session: OpenSnapshot }) {
             )}
           </>
         )}
-      </section>
+      </Fold>
     </>
   );
 }

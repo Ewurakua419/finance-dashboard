@@ -14,7 +14,7 @@ declare global {
 const SessionContext = createContext<SessionController | null>(null);
 
 /** Snapshot used while pre-rendering the static pages (no browser, no workspace). */
-const SERVER_SNAPSHOT: SessionSnapshot = { kind: "no-workspace", busy: null, pendingOpen: null, directWrite: false };
+const SERVER_SNAPSHOT: SessionSnapshot = { kind: "no-workspace", busy: null, pendingOpen: null, directWrite: false, display: "system" };
 
 const noopSubscribe = () => () => undefined;
 

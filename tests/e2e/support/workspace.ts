@@ -19,7 +19,7 @@ export async function newWorkspace(page: Page) {
   await expect(dialog).toBeHidden({ timeout: 20_000 });
 }
 
-/** Open a SYNTHETIC workspace as saved by data version 1 to 10. */
+/** Open a SYNTHETIC workspace as saved by data version 1 to 11. */
 export async function openSaved(page: Page, version: number) {
   await page.addInitScript(installFakeFsa);
   await page.goto("/");
