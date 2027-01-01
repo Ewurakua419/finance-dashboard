@@ -222,6 +222,22 @@ Status key: ✅ done and tested (phase shown when not Phase 0) · 🟡 partly do
 | Formula injection through the forecast CSV | Item names go through the formula-safe writer; amounts are written as plain numbers; privacy confirmation and audit entry before download | ✅ tested (`forecast.test.ts`, `plans.spec.ts`) |
 | Planning screens contacting the network | No new dependencies; browser tests record every request and require none off the computer | ✅ tested (`plans.spec.ts`) |
 
+### Phase 9 additions: scenarios, assumption packs and decisions
+| Threat here | Control | Status |
+|---|---|---|
+| A hostile pack file (new upload path): macros, formulas, zip bombs, huge files | Only `.csv` and `.xlsx`; macro files refused by name; the existing bounded reader (D61); size and 2,000-row limits; any formula in a cell is refused and never run (D76) | ✅ tested (`packs.test.ts`) |
+| Text in a pack runs as HTML or opens a link | Sources, links and notes are shown as plain text; links are never made clickable or opened | ✅ tested (`packs.test.ts`, `scenarios.spec.ts`) |
+| An import quietly changes the plan or actual records | Packs have their own store, arrive switched off, and act only as the visible changes of a scenario the owner starts (D76) | ✅ tested (`packs.test.ts`, `scenarios.spec.ts`) |
+| A changed file replaces figures already relied on | The same pack version with different figures is refused; earlier versions stay | ✅ tested (`packs.test.ts`) |
+| An outside tool's figures taken as verified facts | Each row shows its kind of figure and its source, or "No source given"; measures the app can't use are labelled reference only | ✅ tested (`packs.test.ts`) |
+| The owner gives private data to an outside tool to fill in a pack | The page and the guide say to use public or made-up figures only; account-like numbers in a pack's name or version are refused | ✅ page, guide and refusal; the owner's own use can't be checked |
+| A scenario changes statements, balances or loan terms | Scenarios run on a copy; adoption writes only to planning records, after a review, as one undoable step with the old plan kept (D71, D75) | ✅ tested (`evaluate.test.ts`, `records.test.ts`, `scenarios.spec.ts`) |
+| Unlike scenarios compared as if alike | Warnings for different days, horizons, currencies, starting cash, plans and packs (D74) | ✅ tested (`records.test.ts`, `scenarios.spec.ts`) |
+| A tampered v9 file injects bad changes, versions or packs | Strict v9 validation (D78) | ✅ tested (`version9.test.ts`) |
+| Formula injection or private data through the comparison exports | Names are always written as text; privacy confirmation and audit entry before download | ✅ tested (`records.test.ts`, `scenarios.spec.ts`) |
+| Unsaved scenario edits stay on screen after locking | Locking removes the page's working copy | ✅ tested (`scenarios.spec.ts`) |
+| The new page contacting the network | No new dependencies; browser tests record every request and require none off the computer | ✅ tested (`scenarios.spec.ts`) |
+
 ## 4. Residual risks explained to the owner
 
 - An offline app cannot protect an unlocked session, a compromised Windows account or malware on the device.

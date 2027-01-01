@@ -132,7 +132,7 @@ describe("comparisons that can't be completed", () => {
     expect(partial.map((r) => r.key)).toEqual(["current", "extra"]);
     expect(must(partial[0]).balanceAtHorizon).toBeNull();
     expect(must(partial[0]).netAtHorizon).toBeNull();
-    expect(must(partial[0]).notes[0]).toContain("Calculated only to 2026-06-01");
+    expect(must(partial[0]).notes[0]).toContain("Calculated only to 01/06/2026");
     expect(must(partial[1]).cashBuffer).toBeNull();
   });
 });
@@ -175,8 +175,8 @@ describe("the position with statement-linked debts and unchecked statements", ()
     expect(change.drivers.map((x) => x.label)).toEqual(expect.arrayContaining(["Property value changed", "Mortgage paid down (or increased)"]));
     const mortgage = must(change.closing.items.find((i) => i.liability));
     expect(mortgage).toMatchObject({ basis: "estimate", note: null });
-    expect(mortgage.source).toContain("Estimated from the balance on 2026-02-15");
-    expect(must(change.closing.property[0]).note).toContain("SYNTHETIC mortgage balance estimated 2026-03-31");
+    expect(mortgage.source).toContain("Estimated from the balance on 15/02/2026");
+    expect(must(change.closing.property[0]).note).toContain("SYNTHETIC mortgage balance estimated 31/03/2026");
   });
 
   it("deducts money set aside in an account with no balance, and keeps released money out", () => {
@@ -261,7 +261,7 @@ describe("workbook import corners", () => {
       "error: Provider: the cell shows an error (#N/A).",
       'error: Type: "Mortgage" isn\'t one of the choices (see the Lists sheet).',
       'error: Access: "Whenever" isn\'t one of the choices (see the Lists sheet).',
-      "add: New cash isa | Value 1234.50 on 2026-02-01",
+      "add: New cash isa | Value 1234.50 on 01/02/2026",
     ]);
   });
 
@@ -289,7 +289,7 @@ describe("workbook import corners", () => {
       "error: No value in this workspace has this Value ID. Leave it blank to add a new value.",
       "error: This value belongs to a different asset or debt. IDs can't be moved between rows.",
       "error: Amount can't be negative. Balances owed are positive.",
-      "conflict: There is already a value of 10.00 on 2026-01-01. To change it, edit that row on the Valuation history sheet.",
+      "conflict: There is already a value of 10.00 on 01/01/2026. To change it, edit that row on the Valuation history sheet.",
       "error: Held in: no statement account has this ID.",
       "error: No money set aside in this workspace has this ID. Leave it blank to add new.",
     ]);
@@ -346,7 +346,7 @@ describe("workbook export corners", () => {
     expect(cells("Liabilities")).toEqual(expect.arrayContaining(["(statement account)", "Credit card"]));
     const sched = cells("Mortgage schedule");
     // 31 days of January at 6% on £20,000, daily: £101.92; no rate from March, so it stops there.
-    expect(sched).toEqual(expect.arrayContaining(["Stops here: No interest rate is recorded for 2026-03-01. Add the rate period (or an assumed rate) to continue.", "101.92"]));
+    expect(sched).toEqual(expect.arrayContaining(["Stops here: No interest rate is recorded for 01/03/2026. Add the rate period (or an assumed rate) to continue.", "101.92"]));
     expect(sched.some((c) => c.startsWith("=ROUND("))).toBe(false); // daily interest is the app's figure, not a monthly formula
     const summary = cells("Summary");
     expect(summary).toEqual(expect.arrayContaining(["Shortfall (more set aside than held)", "Can't confirm", "999.00"]));

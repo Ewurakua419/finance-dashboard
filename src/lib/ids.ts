@@ -28,6 +28,8 @@ export const ID_KINDS = {
   commitment: "cmt",
   scenario: "scn",
   assumptionPack: "pack",
+  decision: "dcn",
+  planSnapshot: "snap",
   report: "rpt",
   reviewIssue: "iss",
   csvLayout: "lay",

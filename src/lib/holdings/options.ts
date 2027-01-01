@@ -9,7 +9,7 @@
  * calculation, not advice; arrears or a shortfall against essentials are
  * flagged with a pointer to free, independent help.
  */
-import { addDays, toParts, fromParts, daysInMonth, type LocalDate } from "../dates";
+import { formatUkDate, addDays, toParts, fromParts, daysInMonth, type LocalDate } from "../dates";
 import { formatMoney, money } from "../money";
 import type { Liability, Valuation } from "../workspace/schema";
 import { nextRateChange, rateOn, schedule, type PaymentSeen, type Refinance, type Schedule } from "./amortise";
@@ -81,9 +81,10 @@ const monthsFrom = (from: LocalDate, to: LocalDate) => {
 };
 
 /** Early repayment charges on overpayments above the yearly allowance while the charge applies. */
-function earlyRepaymentCharges(debt: Liability, s: Schedule, today: LocalDate): { charge: number; note: string | null } {
+export function earlyRepaymentCharges(debt: Liability, s: Schedule, today: LocalDate): { charge: number; note: string | null; dated: { date: LocalDate; amount: number }[] } {
+  const dated: { date: LocalDate; amount: number }[] = [];
   const t = debt.terms;
-  if (!t?.earlyRepaymentCharge || !t.earlyRepaymentUntil) return { charge: 0, note: null };
+  if (!t?.earlyRepaymentCharge || !t.earlyRepaymentUntil) return { charge: 0, note: null, dated };
   const pct = Number(t.earlyRepaymentCharge);
   const allowance = t.overpaymentAllowance === null ? 0 : Number(t.overpaymentAllowance);
   let charge = 0;
@@ -101,9 +102,11 @@ function earlyRepaymentCharges(debt: Liability, s: Schedule, today: LocalDate): 
     const before = Math.max(0, paidInWindow - cap);
     paidInWindow += r.overpayment;
     const after = Math.max(0, paidInWindow - cap);
-    charge += Math.round(((after - before) * pct) / 100);
+    const part = Math.round(((after - before) * pct) / 100);
+    if (part > 0) dated.push({ date: r.date, amount: part });
+    charge += part;
   }
-  return { charge, note: charge > 0 ? `Overpayments above the ${allowance}% yearly allowance before ${t.earlyRepaymentUntil} carry a ${pct}% early repayment charge.` : null };
+  return { charge, note: charge > 0 ? `Overpayments above the ${allowance}% yearly allowance before ${formatUkDate(t.earlyRepaymentUntil)} carry a ${pct}% early repayment charge.` : null, dated };
 }
 
 function grow(monthly: number, lump: number, lumpMonth: number, months: number, annualRate: string | null): number {
@@ -156,7 +159,7 @@ export function compareOptions(debt: Liability, observations: readonly Valuation
       cashBuffer: input.cashAvailable === null ? null : input.cashAvailable - (extra.spentNow ?? 0) - extra.upfront - fees - erc,
       interestSaved: null,
       monthsSaved: null,
-      notes: [s.stoppedReason ? `Calculated only to ${s.rows.at(-1)?.date}: ${s.stoppedReason}` : null, s.balanceDueAtEnd ? `${formatMoney(money(s.balanceDueAtEnd, debt.currency))} still owed at the end of the term.` : null, ...(extra.notes ?? [])].filter((x): x is string => Boolean(x)),
+      notes: [s.stoppedReason ? `Calculated only to ${formatUkDate(s.rows.at(-1)?.date ?? input.today)}: ${s.stoppedReason}` : null, s.balanceDueAtEnd ? `${formatMoney(money(s.balanceDueAtEnd, debt.currency))} still owed at the end of the term.` : null, ...(extra.notes ?? [])].filter((x): x is string => Boolean(x)),
     };
   };
   const horizonMonths = input.horizonMonths;
@@ -264,7 +267,7 @@ export function stressTest(debt: Liability, observations: readonly Valuation[], 
   const pounds = (m: number) => `£${(m / 100).toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
   const text =
     paymentBefore !== null && paymentAfter !== null
-      ? `From ${from}, at ${stressed}% instead of ${baseRate}%, the monthly payment would be ${pounds(paymentAfter)} instead of ${pounds(paymentBefore)} (${paymentAfter >= paymentBefore ? "up" : "down"} ${pounds(Math.abs(paymentAfter - paymentBefore))}).${surplusAfter !== null ? ` With income ${input.incomeDropPercent}% lower${input.extraMonthlyCost ? ` and ${pounds(input.extraMonthlyCost)} a month of extra costs` : ""}, ${surplusAfter >= 0 ? `${pounds(surplusAfter)} a month would be left after essentials and the payment.` : `essentials and the payment would be ${pounds(-surplusAfter)} a month more than income.`}` : ""}`
+      ? `From ${formatUkDate(from)}, at ${stressed}% instead of ${baseRate}%, the monthly payment would be ${pounds(paymentAfter)} instead of ${pounds(paymentBefore)} (${paymentAfter >= paymentBefore ? "up" : "down"} ${pounds(Math.abs(paymentAfter - paymentBefore))}).${surplusAfter !== null ? ` With income ${input.incomeDropPercent}% lower${input.extraMonthlyCost ? ` and ${pounds(input.extraMonthlyCost)} a month of extra costs` : ""}, ${surplusAfter >= 0 ? `${pounds(surplusAfter)} a month would be left after essentials and the payment.` : `essentials and the payment would be ${pounds(-surplusAfter)} a month more than income.`}` : ""}`
       : "";
   return { from, rateBefore: baseRate, rateAfter: stressed, paymentBefore, paymentAfter, surplusBefore, surplusAfter, shortfall, reason, signpost: shortfall || input.paymentMissing ? HELP_SIGNPOST : null, text };
 }

@@ -194,13 +194,34 @@ Use invented figures only (names starting "SYNTHETIC"). Record outcomes only.
 | 96 | **Remove** the child, then **Undo** | The confirmation says the goal becomes a household goal; Undo brings the child back |
 | 97 | **Planned costs**: a £5,000 one-off in two months; £400 a month coming in; £120 each quarter | Listed with direction, dates and prices |
 | 98 | **Forward cash flow** with no months chosen for the normal month | It asks you to choose the months and method; switch to **Only what I enter**: the first month below zero, the lowest point, each year's gap and a monthly sinking-fund amount appear |
-| 99 | With real statements imported in a test workspace, choose **Last 6 complete months** and **Median** in Assumptions, then the normal-month basis | Everyday spending is the normal month in **Cash flow → Spending patterns** less your confirmed regular payments, which appear on their own dates; nothing is listed twice; ending a monthly payment with a planned item lowers later months. A confirmed payment due after the last statement and by today is in **Rest of** this month, marked "due, not yet in your statements"; importing a statement that covers it removes it |
+| 99 | With real statements imported in a test workspace, choose **Last 6 complete months** and **Median** in Assumptions, then the normal-month basis | Everyday spending is the normal month in **Cash flow → Spending patterns** less your confirmed regular payments, which appear on their own dates; nothing is listed twice; ending a monthly payment with a planned item lowers later months. A confirmed payment due after the last statement and by today is in **Rest of** this month, marked "due, not yet in your statements"; importing a statement that covers it removes it. Recording a linked loan's balance as £0 stops its payment, with a note |
 | 100 | Forecast **Export as CSV**, open in Excel 2016 | Privacy warning first; amounts are numbers (negative amounts too); an item named `=1+1` opens as text |
 | 101 | **Savings projections**: £10,000, £100 a month, 5%, 10 years, 2% inflation | £31,725.26; paid in £12,000.00; assumed growth £9,725.26; real return 2.94% |
 | 102 | On **Cash flow → Regular payments**, try to forget a payment that a mortgage or a planned item uses | Refused, naming what uses it; the workspace still saves |
 | 103 | Open a workspace saved by the Phase 7 build | Opens; Goals & plans is empty; the assumptions are blank |
 | 104 | With the network **off**, repeat 92–101 | Same results |
 | 105 | **Real figures (owner only):** your real goals and bills | Record only whether the forecast's first month roughly matches what you expect, and anything that looked wrong |
+
+## Phase 9 checks: scenarios, assumption packs and decisions
+
+Use invented figures only (names starting "SYNTHETIC"). You need a test workspace with a goal and a mortgage. Record outcomes only.
+
+| # | Check | Expected |
+|---|---|---|
+| 106 | Open **Compare decisions** | Four tabs (`#scenarios`, `#compare`, `#packs`, `#decisions`) |
+| 107 | **Pay more off your mortgage**: £200 more a month from next month | Less cash at the end, less loan interest; the change shows its own effect |
+| 108 | Save it, edit the amount, **Undo unsaved edits**, edit again and save | Undo brings back the saved amount; the second save is version 2 and version 1 is still listed |
+| 109 | **Allocate your surplus** between a goal and investing | It says what the plan leaves each month, or that there's no surplus; investing needs an assumed return |
+| 110 | **Update my plan…** on a scenario with an extra mortgage payment and an exchange rate change | The review lists both; the exchange rate is marked "Not added" with the reason; the button counts the changes that will be made |
+| 111 | Confirm, look at **Goals & plans**, then **Undo** once | The planned cost appears; the loan's terms are unchanged; the old plan is in **Decisions**; one Undo removes all of it |
+| 112 | **Compare** two scenarios saved on different days, then recalculate | A warning names the days; after recalculating it goes |
+| 113 | Export the comparison to Excel and CSV; open both in Excel 2016 | Privacy warning first; both open without a repair message; amounts are numbers |
+| 114 | Import the blank CSV template unfilled | Refused: the file has no rows yet |
+| 115 | Fill in two scenarios with different household inflation and one row with a wrong unit, then import | The wrong row says why and the rest import; the pack is **Off** |
+| 116 | Switch it on and start a scenario from each of the two | Each shows its figures as changes; their results differ |
+| 117 | Open the blank Excel template in Excel 2016 and fill in a row | No repair message; instructions sheet; drop-down lists work; the saved file imports |
+| 118 | With the network **off**, repeat 107–116. Then open a workspace saved by the Phase 8 build | Same results; the older file opens with its goals intact and no scenarios |
+| 119 | **Real figures (owner only):** one real choice you're weighing up | Record only whether the results looked believable, and anything that looked wrong |
 
 ## Record the results
 

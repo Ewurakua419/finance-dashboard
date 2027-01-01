@@ -12,7 +12,7 @@
  *    the included totals, never an average of monthly percentages.
  *  - Selected-period totals are kept separately and never labelled monthly.
  */
-import { splitIntoMonths, type DateRange } from "../dates";
+import { formatUkDate, splitIntoMonths, type DateRange } from "../dates";
 import type { CurrencyCode } from "../money";
 import type { StatementReconciliation } from "../reconcile/statements";
 import type { WorkspaceDocument } from "../workspace/schema";
@@ -120,7 +120,7 @@ export function monthlyReport(
     let reason: string | null = null;
     if (m.partial) {
       status = "partial-month";
-      reason = `Only part of the month is selected (${m.range.from} to ${m.range.to}); not used for monthly averages`;
+      reason = `Only part of the month is selected (${formatUkDate(m.range.from)} to ${formatUkDate(m.range.to)}); not used for monthly averages`;
     } else if (gaps.length > 0) {
       status = "missing-statements";
       reason = `Statements don't cover the whole month: ${gaps.join("; ")}`;

@@ -33,7 +33,7 @@ const flow = (doc: WorkspaceDocument) => {
 };
 const run = (doc: WorkspaceDocument, settings: PlanningSettings, startingCash = 100_000, today = TODAY) => {
   const f = flow(doc);
-  return forwardCashFlow(doc, { today, startingCash, series: f.series, parts: f.parts, patterns: planningPatterns(doc, f, today, settings), settings });
+  return forwardCashFlow(doc, { today, startingCash, series: f.series, parts: f.parts, reconciliations: f.reconciliations, patterns: planningPatterns(doc, f, today, settings), settings });
 };
 const named = (series: readonly SeriesView[], name: string) => must(series.find((s) => s.payeeKey === payeeKey(name)), name);
 const plan = (over: Partial<PlannedItemInput> = {}): PlannedItemInput => ({ name: "SYNTHETIC nursery", direction: "out", amount: 80_000, currency: "GBP", frequency: "monthly", start: d("2027-02-01"), end: d("2027-04-30"), priceBasis: "quoted", priceDate: TODAY, inflation: { mode: "household", rate: null }, flexibility: "essential", personId: null, replacesSeriesId: null, note: "", ...over });
@@ -151,7 +151,7 @@ describe("the normal month", () => {
   it("warns about a payment that may have ended", () => {
     const f = flow(base);
     const series = f.series.map((s) => (s.payeeKey === payeeKey("NETFLIX.COM") ? { ...s, flags: ["possibly-ended" as const] } : s));
-    expect(forwardCashFlow(base, { today: TODAY, startingCash: 0, series, parts: f.parts, patterns: [], settings: ENTERED }).warnings.some((w) => w.includes("may have ended"))).toBe(true);
+    expect(forwardCashFlow(base, { today: TODAY, startingCash: 0, series, parts: f.parts, reconciliations: f.reconciliations, patterns: [], settings: ENTERED }).warnings.some((w) => w.includes("may have ended"))).toBe(true);
   });
 
   it("asks for the months and method when they aren't chosen", () => {
@@ -161,7 +161,7 @@ describe("the normal month", () => {
   });
 
   it("says when there aren't 3 complete months yet", () => {
-    const f = forwardCashFlow(base, { today: TODAY, startingCash: 0, series: [], parts: [], patterns: [], settings: NORMAL });
+    const f = forwardCashFlow(base, { today: TODAY, startingCash: 0, series: [], parts: [], reconciliations: [], patterns: [], settings: NORMAL });
     expect(f.warnings).toContain("There aren't 3 complete months of statements yet, so everyday spending isn't included.");
   });
 });
@@ -171,7 +171,7 @@ describe("incomplete inputs", () => {
     const f = flow(base);
     const salary = named(f.series, "SYNTHETIC EMPLOYER LTD SALARY");
     const series = f.series.map((x) => (x === salary ? { ...x, frequency: null } : x));
-    const out = forwardCashFlow(base, { today: TODAY, startingCash: 0, series, parts: f.parts, patterns: [], settings: ENTERED });
+    const out = forwardCashFlow(base, { today: TODAY, startingCash: 0, series, parts: f.parts, reconciliations: f.reconciliations, patterns: [], settings: ENTERED });
     expect(out.warnings).toContain(`"${salary.name}" has no rhythm yet, so its future dates aren't known.`);
     expect(out.months.flatMap((m) => m.lines).some((l) => l.name === salary.name)).toBe(false);
   });
@@ -182,12 +182,12 @@ describe("incomplete inputs", () => {
     const report = must(gbp);
     const short = { ...report, currency: "EUR" as never, normal: { ...report.normal, amount: null } };
     const noRate = { ...report, currency: "USD" as never };
-    const out = forwardCashFlow(base, { today: TODAY, startingCash: 0, series: f.series, parts: f.parts, patterns: [report, short, noRate], settings: NORMAL });
+    const out = forwardCashFlow(base, { today: TODAY, startingCash: 0, series: f.series, parts: f.parts, reconciliations: f.reconciliations, patterns: [report, short, noRate], settings: NORMAL });
     expect(out.everydayMonthly).toBe(40_000);
     expect(out.warnings).toContain("Fewer than 3 complete months of statements in some currencies, so their everyday spending isn't included.");
     expect(out.warnings).toContain("No exchange rate from USD to GBP: those amounts are left out. Add a rate in Settings.");
     // Only currencies without enough history: nothing to use.
-    const none = forwardCashFlow(base, { today: TODAY, startingCash: 0, series: f.series, parts: f.parts, patterns: [short], settings: NORMAL });
+    const none = forwardCashFlow(base, { today: TODAY, startingCash: 0, series: f.series, parts: f.parts, reconciliations: f.reconciliations, patterns: [short], settings: NORMAL });
     expect(none.everydayMonthly).toBeNull();
     expect(none.warnings).toContain("There aren't 3 complete months of statements yet, so everyday spending isn't included.");
   });
@@ -350,5 +350,70 @@ describe("payments due since the last statement", () => {
     const f = run(addPlannedItem(base, plan({ direction: "in", name: "SYNTHETIC tutoring" }), T0).doc, ENTERED);
     expect(forecastCsv(f)).toContain('"Confirmed regular payment (due, not yet in your statements)",flexible,-900.00');
     expect(f.months.flatMap((m) => m.lines).filter((l) => l.amount > 0).every((l) => l.flexibility === null)).toBe(true);
+  });
+
+  it("counts a planned item dated since the last statement, but not one the statements cover", () => {
+    const once = (date: string) => firstMonth(addPlannedItem(base, plan({ name: "SYNTHETIC boiler", frequency: "once", start: d(date), end: null }), T0).doc).filter((l) => l.name === "SYNTHETIC boiler").map((l) => [l.date, l.due]);
+    expect(once("2026-12-10")).toEqual([["2026-12-10", true]]);
+    expect(once("2026-12-03")).toEqual([["2026-12-03", true]]);
+    expect(once("2026-11-30")).toEqual([]);
+    expect(once("2026-12-11")).toEqual([["2026-12-11", false]]);
+  });
+
+  it("without any statements, counts a planned item dated today but not earlier ones", () => {
+    const once = (date: string) => firstMonth(addPlannedItem(freshDoc(), plan({ frequency: "once", start: d(date), end: null }), T0).doc).length;
+    expect(once("2026-12-10")).toBe(1);
+    expect(once("2026-12-09")).toBe(0);
+  });
+});
+
+describe("a loan that is paid off", () => {
+  const loan = (date: string, amount: number, maturity = "2027-06-01") => {
+    const series = must(base.recurring.find((r) => r.payeeKey === payeeKey("SYNTHETIC MORTGAGE CO")));
+    const added = addDebt(base, { type: "personal-loan", nickname: "SYNTHETIC loan", provider: "", currency: "GBP", ownerIds: [], accountId: null, inHousehold: true, status: "active", openedOn: null, closedOn: null, propertyId: null, terms: { repayment: "repayment", interestOnlyPart: null, instalment: null, paymentDay: 1, firstPaymentDate: null, maturityDate: d(maturity), interestMethod: "monthly", overpaymentAllowance: null, earlyRepaymentCharge: null, earlyRepaymentUntil: null, paymentSeriesId: series.id } }, { date: d(date), amount, source: "lender", note: "" }, T0);
+    const doc = setRates(added.doc, added.liability.id, [{ from: d("2020-01-01"), until: null, kind: "fixed", annualRate: "6", source: "supplied", note: "" }], T0);
+    const f = run(doc, ENTERED);
+    return { f, paid: f.months.flatMap((m) => m.lines).filter((l) => l.name === series.name || l.sourceId === added.liability.id) };
+  };
+
+  it("carries on at the regular payment when the schedule stops part-way, and says so", () => {
+    const series = must(base.recurring.find((r) => r.payeeKey === payeeKey("SYNTHETIC MORTGAGE CO")));
+    const terms = { repayment: "repayment" as const, interestOnlyPart: null, instalment: 90_000, paymentDay: 1, firstPaymentDate: null, maturityDate: d("2040-06-01"), interestMethod: "monthly" as const, overpaymentAllowance: null, earlyRepaymentCharge: null, earlyRepaymentUntil: null, paymentSeriesId: series.id };
+    const added = addDebt(base, { type: "mortgage", nickname: "SYNTHETIC fix", provider: "", currency: "GBP", ownerIds: [], accountId: null, inHousehold: true, status: "active", openedOn: null, closedOn: null, propertyId: null, terms }, { date: d("2026-12-01"), amount: 10_000_000, source: "lender", note: "" }, T0);
+    // The fix ends on 31 March and no later rate is recorded: the payments don't stop with it.
+    const doc = setRates(added.doc, added.liability.id, [{ from: d("2020-01-01"), until: d("2027-03-31"), kind: "fixed", annualRate: "4", source: "supplied", note: "" }], T0);
+    const f = run(doc, ENTERED);
+    const lines = f.months.flatMap((m) => m.lines).filter((l) => !l.due && l.name === series.name);
+    expect(lines.map((l) => [l.date, l.kind])).toEqual(["01", "02", "03"].map((m) => [`2027-${m}-01`, "mortgage"]).concat(["04", "05", "06", "07", "08", "09", "10", "11", "12"].map((m) => [`2027-${m}-01`, "regular"])));
+    expect(f.warnings.some((w) => w.startsWith('"SYNTHETIC fix":') && w.endsWith("from then on."))).toBe(true);
+  });
+
+  it("warns when a balance is still owed at the end of the term", () => {
+    const series = must(base.recurring.find((r) => r.payeeKey === payeeKey("SYNTHETIC MORTGAGE CO")));
+    const added = addDebt(base, { type: "mortgage", nickname: "SYNTHETIC interest-only", provider: "", currency: "GBP", ownerIds: [], accountId: null, inHousehold: true, status: "active", openedOn: null, closedOn: null, propertyId: null, terms: { repayment: "interest-only", interestOnlyPart: null, instalment: null, paymentDay: 1, firstPaymentDate: null, maturityDate: d("2027-06-01"), interestMethod: "monthly", overpaymentAllowance: null, earlyRepaymentCharge: null, earlyRepaymentUntil: null, paymentSeriesId: series.id } }, { date: d("2026-12-01"), amount: 10_000_000, source: "lender", note: "" }, T0);
+    const doc = setRates(added.doc, added.liability.id, [{ from: d("2020-01-01"), until: null, kind: "fixed", annualRate: "4", source: "supplied", note: "" }], T0);
+    expect(run(doc, ENTERED).warnings).toContainEqual(expect.stringContaining('"SYNTHETIC interest-only": £100,000.00 is still owed when its term ends on 01/06/2027.'));
+  });
+
+  it("isn't charged after its balance is recorded as zero, and the forecast says so", () => {
+    const { f, paid } = loan("2026-11-30", 0);
+    expect(paid).toEqual([]);
+    expect(f.warnings.some((w) => w.startsWith('"SYNTHETIC loan" was paid off by 30/11/2026'))).toBe(true);
+  });
+
+  it("keeps a last payment due before the payoff", () => {
+    expect(loan("2026-12-05", 0).paid.map((l) => [l.date, l.due])).toEqual([["2026-12-01", true]]);
+  });
+
+  it("stops when its schedule ended before today", () => {
+    const { f, paid } = loan("2026-09-01", 180_000, "2026-11-01");
+    expect(paid).toEqual([]);
+    expect(f.warnings.some((w) => w.includes("was paid off by 01/11/2026"))).toBe(true);
+  });
+
+  it("is still charged while money is owed", () => {
+    const { f, paid } = loan("2026-12-01", 600_000);
+    expect(paid.length).toBeGreaterThan(5);
+    expect(f.warnings.some((w) => w.includes("was paid off"))).toBe(false);
   });
 });

@@ -2,8 +2,7 @@
 
 import { useMemo } from "react";
 import { formatMonthLabel, localToday, type LocalDate } from "@/lib/dates";
-import { positionAt, positionContext } from "@/lib/holdings";
-import { DUE_LABEL, forecastCsv, forwardCashFlow, LINE_KIND_LABELS, planningPatterns, setPlanningSettings, type Forecast } from "@/lib/planning";
+import { DUE_LABEL, forecastCsv, forwardCashFlow, LINE_KIND_LABELS, planningPatterns, setPlanningSettings, startingCashOn, type Forecast } from "@/lib/planning";
 import { appendAudit } from "@/lib/workspace/document";
 import type { ForecastBasis, WorkspaceDocument } from "@/lib/workspace/schema";
 import type { OpenSnapshot } from "@/components/categories/common";
@@ -17,10 +16,9 @@ const PRIVACY_NOTE = "The file is not encrypted. It holds your planned cash flow
 
 /** Starting cash: uncommitted cash today (a shortfall counts as negative). */
 function startingCash(doc: WorkspaceDocument): { amount: number; note: string } {
-  const today = localToday();
-  const p = positionAt(doc, today, positionContext(doc, today));
-  if (p.cash.shortfall !== null) return { amount: -p.cash.shortfall, note: "More is set aside than is held, so the forecast starts below zero." };
-  return { amount: p.cash.uncommitted ?? 0, note: p.cash.missing.length > 0 ? `${p.cash.missing.length} accessible account(s) have no balance yet, so starting cash may be low.` : "Accessible cash after money set aside, as in Assets & debts." };
+  const { amount, missing, short } = startingCashOn(doc, localToday());
+  if (short) return { amount, note: "More is set aside than is held, so the forecast starts below zero." };
+  return { amount, note: missing > 0 ? `${missing} accessible account(s) have no balance yet, so starting cash may be low.` : "Accessible cash after money set aside, as in Assets & debts." };
 }
 
 function Summary({ f, note }: { f: Forecast; note: string }) {
@@ -58,7 +56,7 @@ export function ForecastTab({ session }: { session: OpenSnapshot }) {
   const start = useMemo(() => startingCash(doc), [doc]);
   const f = useMemo(() => {
     const today = localToday();
-    return forwardCashFlow(doc, { today, startingCash: start.amount, series: flow.series, parts: flow.parts, patterns: planningPatterns(doc, flow, today) });
+    return forwardCashFlow(doc, { today, startingCash: start.amount, series: flow.series, parts: flow.parts, reconciliations: flow.reconciliations, patterns: planningPatterns(doc, flow, today) });
   }, [doc, flow, start]);
   const c = f.currency;
   const due = f.months[0]?.lines.filter((l) => l.due) ?? [];

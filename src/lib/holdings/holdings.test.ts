@@ -349,10 +349,10 @@ describe("the position on a date (§9.4)", () => {
     expect(item("2025-12-31")).toMatchObject({ amount: 50_000, basis: "printed", source: expect.stringContaining("Opening balance") });
     // 10 February: 1,889.01 − 900 − 400 − 10.99 = 578.02.
     expect(item("2026-02-10")).toMatchObject({ amount: 57_802, basis: "calculated", verification: "Calculated estimate", source: expect.stringContaining("3 posted transactions") });
-    expect(item("2025-11-30")).toMatchObject({ amount: null, basis: "missing", note: expect.stringContaining("the first recorded value is on 2025-12-31") });
+    expect(item("2025-11-30")).toMatchObject({ amount: null, basis: "missing", note: expect.stringContaining("the first recorded value is on 31/12/2025") });
     const after = item("2026-05-20");
     expect(after).toMatchObject({ basis: "latest-known", valueDate: "2026-04-30", verification: "Earlier balance — not exact for this date" });
-    expect(after.note).toContain("so this is the balance on 2026-04-30");
+    expect(after.note).toContain("so this is the balance on 30/04/2026");
     const p = positionAt(doc, d("2025-11-30"), ctx(doc));
     expect(p.complete).toBe(false);
     expect(p.exclusions.map((e) => e.name)).toEqual(expect.arrayContaining([expect.stringContaining("SYNTHETIC")]));
@@ -429,7 +429,7 @@ describe("the position on a date (§9.4)", () => {
     const home = must(p.property[0]);
     expect(home.equity).toBe(25_000_000 - 14_909_640);
     expect(home.ltv).toBe("59.6%");
-    expect(home.note).toContain("Property valued on 2026-01-10");
+    expect(home.note).toContain("Property valued on 10/01/2026");
     expect(p.items.find((i) => i.asset?.id === added.property.id)?.note).toContain("carried forward, not a current market appraisal");
     expect(p.totalLiabilities).toBe(14_909_640);
     expect(p.netWorth).toBe(p.totalAssets - p.totalLiabilities);
@@ -437,7 +437,7 @@ describe("the position on a date (§9.4)", () => {
     // Without a rate after the fix, the last lender figure is shown with the reason.
     const noRate = setRates(doc, must(added.mortgages[0]).id, [{ from: d("2025-01-01"), until: d("2026-02-28"), kind: "fixed", annualRate: "4.8", source: "supplied", note: "" }], T0);
     const stuck = must(positionAt(noRate, d("2026-04-30"), ctx(noRate, "2026-04-30")).items.find((i) => i.liability));
-    expect(stuck).toMatchObject({ amount: 15_000_000, valueDate: "2026-01-01", note: expect.stringContaining("Showing the balance on 2026-01-01") });
+    expect(stuck).toMatchObject({ amount: 15_000_000, valueDate: "2026-01-01", note: expect.stringContaining("Showing the balance on 01/01/2026") });
   });
 
   it("can't confirm equity without a mortgage or a 'no mortgage' answer, and explains each gap", () => {
@@ -465,8 +465,8 @@ describe("the position on a date (§9.4)", () => {
     expect(p.exclusions).toEqual([{ name: "SYNTHETIC cedi account", reason: "No exchange rate from GHS to GBP" }]);
     expect(p.items[0]?.note).toContain("No exchange rate from GHS to GBP");
     expect(p).toMatchObject({ totalAssets: 5_000_000, pensions: 5_000_000, totalLiabilities: 800_000, netWorth: 4_200_000, complete: false });
-    expect(p.items[2]).toMatchObject({ group: "loans", verification: "From your lender, 2026-03-01" });
-    expect(p.items[1]).toMatchObject({ verification: "From the provider, 2026-03-01", group: "pensions", accessible: false });
+    expect(p.items[2]).toMatchObject({ group: "loans", verification: "From your lender, 01/03/2026" });
+    expect(p.items[1]).toMatchObject({ verification: "From the provider, 01/03/2026", group: "pensions", accessible: false });
     doc = saveFxRate(doc, { from: "GHS", to: "GBP", rate: "0.05", date: "", note: "" }, T0).doc;
     p = positionAt(doc, d("2026-03-31"), ctx(doc));
     expect(p.items[0]?.converted).toBe(50_000);

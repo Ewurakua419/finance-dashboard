@@ -27,7 +27,7 @@
  * uncommitted accessible cash. Over-allocation is shown as a shortfall, never
  * as a negative or hidden zero.
  */
-import { addDays, type LocalDate } from "../dates";
+import { formatUkDate, addDays, type LocalDate } from "../dates";
 import { accountLabel } from "../ledger/accounts";
 import type { CurrencyCode } from "../money";
 import { periodCoverage } from "../reconcile/coverage";
@@ -213,7 +213,7 @@ const MISSING = (date: LocalDate, firstLater: LocalDate | null): Found => ({
   basis: "missing",
   source: "None",
   verification: "No value recorded on or before this date",
-  note: firstLater ? `No value was recorded on or before ${date}; the first recorded value is on ${firstLater}.` : `No value recorded on or before ${date}.`,
+  note: firstLater ? `No value was recorded on or before ${formatUkDate(date)}; the first recorded value is on ${formatUkDate(firstLater)}.` : `No value recorded on or before ${formatUkDate(date)}.`,
 });
 
 /**
@@ -263,7 +263,7 @@ export function statementBalance(doc: WorkspaceDocument, reconciliations: readon
       amount,
       date,
       basis: "calculated",
-      source: `Calculated: the balance printed for ${before.date} on ${before.file}, plus ${rows} posted transaction${rows === 1 ? "" : "s"} to ${date} (statements cover every day)`,
+      source: `Calculated: the balance printed for ${formatUkDate(before.date)} on ${before.file}, plus ${rows} posted transaction${rows === 1 ? "" : "s"} to ${formatUkDate(date)} (statements cover every day)`,
       verification: "Calculated estimate",
       note: null,
     };
@@ -274,7 +274,7 @@ export function statementBalance(doc: WorkspaceDocument, reconciliations: readon
     basis: "latest-known",
     source: `Latest printed balance, from ${before.file}`,
     verification: "Earlier balance — not exact for this date",
-    note: `Statements don't cover ${coverage?.missing.map((m) => `${m.from} to ${m.to}`).join(", ") || `every day from ${range.from} to ${date}`}, so this is the balance on ${before.date}, not on ${date}.`,
+    note: `Statements don't cover ${coverage?.missing.map((m) => `${formatUkDate(m.from)} to ${formatUkDate(m.to)}`).join(", ") || `every day from ${formatUkDate(range.from)} to ${formatUkDate(date)}`}, so this is the balance on ${formatUkDate(before.date)}, not on ${formatUkDate(date)}.`,
   };
 }
 
@@ -287,7 +287,7 @@ function observedValue(observations: readonly Valuation[], date: LocalDate): Fou
     date: latest.date,
     basis: latest.date === date ? "observed" : "latest-known",
     source: `${VALUATION_SOURCE_LABELS[latest.source]}${latest.note ? ` (${latest.note})` : ""}`,
-    verification: latest.source === "lender" || latest.source === "provider" ? `${latest.source === "lender" ? "From your lender" : "From the provider"}, ${latest.date}` : latest.source === "valuer" ? `From a valuer, ${latest.date}` : `Entered by you, ${latest.date}`,
+    verification: latest.source === "lender" || latest.source === "provider" ? `${latest.source === "lender" ? "From your lender" : "From the provider"}, ${formatUkDate(latest.date)}` : latest.source === "valuer" ? `From a valuer, ${formatUkDate(latest.date)}` : `Entered by you, ${formatUkDate(latest.date)}`,
     note: null,
   };
 }
@@ -380,7 +380,7 @@ export function positionAt(doc: WorkspaceDocument, asOf: LocalDate, context: Pos
       basis: found.basis,
       source: found.source,
       verification: found.verification,
-      note: found.note ?? (asset.type === "property" && found.date && found.date < asOf ? `Last valued on ${found.date}; carried forward, not a current market appraisal.` : null),
+      note: found.note ?? (asset.type === "property" && found.date && found.date < asOf ? `Last valued on ${formatUkDate(found.date)}; carried forward, not a current market appraisal.` : null),
       accessible: isAccessible(group, asset),
       propertyId: null,
     });
@@ -397,12 +397,12 @@ export function positionAt(doc: WorkspaceDocument, asOf: LocalDate, context: Pos
           amount: est.amount,
           date: asOf,
           basis: "estimate",
-          source: `Estimated from the balance on ${est.from.date} (${VALUATION_SOURCE_LABELS[est.from.source].toLowerCase()}), payments and rates`,
+          source: `Estimated from the balance on ${formatUkDate(est.from.date)} (${VALUATION_SOURCE_LABELS[est.from.source].toLowerCase()}), payments and rates`,
           verification: "Calculated estimate",
           note: null,
         };
       } else {
-        found = { ...found, note: `${est.reason} Showing the balance on ${found.date}.` };
+        found = { ...found, note: `${est.reason} Showing the balance on ${formatUkDate(est.from?.date ?? asOf)}.` };
       }
     }
     push({
@@ -459,7 +459,7 @@ export function positionAt(doc: WorkspaceDocument, asOf: LocalDate, context: Pos
         const owed = mortgages.reduce((n, m) => n + (m.converted as number), 0);
         equity = p.converted - owed;
         ltv = p.converted > 0 ? `${((owed * 100) / p.converted).toFixed(1)}%` : null;
-        if (mortgages.some((m) => m.valueDate !== p.valueDate)) note = `Property valued on ${p.valueDate}; ${mortgages.map((m) => `${m.name} balance ${m.basis === "estimate" ? "estimated" : "dated"} ${m.valueDate}`).join("; ")}.`;
+        if (mortgages.some((m) => m.valueDate !== p.valueDate)) note = `Property valued on ${p.valueDate ? formatUkDate(p.valueDate) : "an unknown date"}; ${mortgages.map((m) => `${m.name} balance ${m.basis === "estimate" ? "estimated" : "dated"} ${m.valueDate ? formatUkDate(m.valueDate) : "unknown"}`).join("; ")}.`;
       }
       return { property: p, mortgages, equity, ltv, note };
     });

@@ -1,6 +1,6 @@
 # Phase 8 report: goals, plans and the forward cash flow
 
-**Status:** test build, made-up data only. Claude doesn't commit; the owner reviews and commits. All of Phase 8 is uncommitted.
+**Status:** test build, made-up data only. Claude doesn't commit; the owner reviews and commits. The owner committed Phase 8 in `470dedf`. Any fixes made after that commit, and the screen pictures, are for the owner to commit.
 **Date:** 01/01/2027
 **Scope (as you chose):**
 - The planning core: children's goals and milestones (PRD §11.6), household inflation (§11.2), the forward cash flow (§11.1) and savings projections (§11.5). Scenarios (§12) and assumption packs (§13) are Phase 9.
@@ -9,6 +9,8 @@
 - The forecast has two options: the recommended one, or only what you enter.
 
 ## What Phase 8 delivers
+
+Pictures of every screen are in [Phase 8 screens](screens/phase-8-goals-and-plans.md).
 
 A new **Goals & plans** page (in the menu after Assets & debts) with five tabs, each with its own address.
 
@@ -33,10 +35,10 @@ A new **Goals & plans** page (in the menu after Assets & debts) with five tabs, 
 | Check | Result |
 |---|---|
 | Type check and lint | PASS |
-| Unit tests | 1,152 passed, 2 skipped (the opt-in fixture regenerator and the synthetic-PDF writer), in the main run and in each of 4 time zones |
-| Coverage (`src/lib`) | 97.59% statements, 90.72% branches, 98.49% functions, 99.1% lines (thresholds 95/90/95/95). Planning: 98.44 / 91.27 / 99.4 / 100. The weakest planning figure is the forecast's branches (87.5%) |
+| Unit tests | 1,158 passed, 2 skipped (the opt-in fixture regenerator and the synthetic-PDF writer), in the main run and in each of 4 time zones |
+| Coverage (`src/lib`) | 97.59% statements, 90.69% branches, 98.5% functions, 99.11% lines (thresholds 95/90/95/95). Planning: 98.48 / 91.26 / 99.42 / 100. The weakest planning figure is the forecast's branches (87.74%) |
 | Browser tests against the exact build | 70 passed. 6 are new in `plans.spec.ts`. Each of those checks that no request left the computer |
-| Reproducible build | Two builds, same fingerprint `ccc63185c23ba8387d10762cdc96c6afdce92141c3081793fb9a73949f52894c` (273 files) |
+| Reproducible build | Two builds, same fingerprint `15d90c2e8ed557cbe83289c7b891459968c9e6c0132d114c5399c883e87d54e2` (273 files) |
 | Offline check | Passed: 82 files scanned; 59 inert URL strings, no remote resources |
 | `npm audit` | 0 findings. No new dependencies |
 
@@ -61,17 +63,17 @@ A new **Goals & plans** page (in the menu after Assets & debts) with five tabs, 
    - **Cramped layout:** labels touched their boxes, buttons touched the text, and warning bullets sat outside their box. The bullet fix also applies to Cash flow → Use of income.
    - **Wording:** a date read "2029-01-01", and income was labelled "Essential".
 
-## Still open
-
-- **A loan that is already paid off is still charged each month.** If a loan's balance is recorded as £0 but its regular payment is still confirmed, the forecast goes on taking the payment, with no warning. Until this is fixed, stop the payment in **Cash flow → Regular payments**.
+5. **A paid-off loan was still charged every month.** A loan whose balance is recorded as £0, or whose schedule ended before today, now stops its regular payment from the payoff date, with a note in the forecast.
+6. **Planned items dated today were left out.** Those dated since your last current-account statement, up to today, are now counted and marked, like regular payments.
+7. **Dates in Assets & debts messages** (and one in Cash flow) read "2027-01-01". They now read 01/01/2027.
 
 ## Limitations
 
 - Everyday spending between your last statement and today isn't in the forecast. There is a warning when statements are more than 31 days old.
 - Confirmed regular payments stay at their usual amount; they don't grow with inflation.
-- A planned item dated today or earlier isn't counted, unless it replaces a regular payment.
+- A planned item isn't tied to an account. It counts as due when it is dated after your latest current-account statement (or savings statement, if there are none), so with several accounts on different dates, check the marked items. With no statements, only items dated today count. An item that replaces a regular payment uses that payment's account.
 - A payment expected just before a statement ends, but taken just after, isn't marked as due.
-- Some messages from Assets & debts, including loan warnings repeated in the forecast, still write dates as 2027-01-01.
+- The valuation workbook still writes some dates as 2027-01-01 inside the spreadsheet.
 - The forecast is built from your own entries and history. It isn't a prediction or advice, and it doesn't model tax.
 
 ## Windows steps for you

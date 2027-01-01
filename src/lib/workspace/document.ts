@@ -84,6 +84,10 @@ export function createWorkspaceDocument(nickname: string = DEFAULT_HOUSEHOLD_NIC
     milestones: [],
     allocations: [],
     plannedItems: [],
+    scenarios: [],
+    assumptionPacks: [],
+    decisions: [],
+    planSnapshots: [],
     audit: [],
   };
   return appendAudit(doc, "workspace.created", "New empty workspace created.", now);

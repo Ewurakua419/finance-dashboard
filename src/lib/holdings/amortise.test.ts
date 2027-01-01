@@ -155,9 +155,9 @@ describe("schedule (§10.2)", () => {
     const fixEnds = loan({ ratePeriods: [rate("2020-01-01", "2026-03-31", "4.5"), rate("2026-04-01", null, null)] });
     const s = schedule(fixEnds, START, { today: d("2026-01-01"), until: d("2027-01-01") });
     expect(s.rows).toHaveLength(2);
-    expect(s.stoppedReason).toBe("The rate from 2026-04-01 isn't known. Enter the rate, or an assumed rate, to continue the schedule.");
+    expect(s.stoppedReason).toBe("The rate from 01/04/2026 isn't known. Enter the rate, or an assumed rate, to continue the schedule.");
     const none = schedule(loan({ ratePeriods: [] }), START, { today: d("2026-01-01"), until: d("2027-01-01") });
-    expect(none.stoppedReason).toContain("No interest rate is recorded for 2026-02-01");
+    expect(none.stoppedReason).toContain("No interest rate is recorded for 01/02/2026");
     const withAssumption = loan({ ratePeriods: [rate("2020-01-01", "2026-03-31", "4.5"), rate("2026-04-01", null, "5.25", "assumed")] });
     expect(schedule(withAssumption, START, { today: d("2026-01-01"), until: d("2026-05-31") }).rows.map((r) => r.rate)).toEqual(["4.5", "4.5", "5.25", "5.25"]);
     expect(nextRateChange(must(fixEnds.terms).ratePeriods, d("2026-02-01"))).toMatchObject({ date: "2026-04-01", known: expect.objectContaining({ annualRate: null }) });
@@ -168,7 +168,7 @@ describe("schedule (§10.2)", () => {
 
   it("needs a balance, terms and either the payment or the end date", () => {
     expect(schedule(loan(), [], { today: d("2026-01-01"), until: d("2027-01-01") }).stoppedReason).toContain("No balance recorded yet");
-    expect(schedule(loan(), [obs("2027-01-01", 1)], { today: d("2026-01-01"), until: d("2027-01-01") }).stoppedReason).toContain("the first is on 2027-01-01");
+    expect(schedule(loan(), [obs("2027-01-01", 1)], { today: d("2026-01-01"), until: d("2027-01-01") }).stoppedReason).toContain("the first is on 01/01/2027");
     expect(schedule({ ...loan(), terms: null }, START, { today: d("2026-01-01"), until: d("2027-01-01") }).stoppedReason).toContain("Add the loan's terms");
     expect(schedule(loan({ maturityDate: null }), START, { today: d("2026-01-01"), until: d("2027-01-01") }).stoppedReason).toContain("monthly payment or the date the loan ends");
     expect(schedule(loan(), [obs("2026-01-01", 0)], { today: d("2026-01-01"), until: d("2027-01-01") })).toMatchObject({ payoffDate: "2026-01-01", stoppedReason: null });
@@ -188,7 +188,7 @@ describe("schedule (§10.2)", () => {
     const est = estimatedBalance(loan(), START, d("2026-03-15"), { today: d("2026-12-31") });
     expect(est).toMatchObject({ amount: 19_963_834 - (111_166 - 74_864), basis: "estimate" });
     expect(estimatedBalance(loan(), START, d("2026-01-01"), { today: d("2026-12-31") })).toMatchObject({ amount: 20_000_000, basis: "lender" });
-    expect(estimatedBalance(loan(), START, d("2025-12-31"), { today: d("2026-12-31") })).toMatchObject({ amount: null, reason: "No balance recorded on or before 2025-12-31." });
+    expect(estimatedBalance(loan(), START, d("2025-12-31"), { today: d("2026-12-31") })).toMatchObject({ amount: null, reason: "No balance recorded on or before 31/12/2025." });
     expect(estimatedBalance(loan(), [], d("2025-12-31"), { today: d("2026-12-31") })).toMatchObject({ amount: null, reason: "No balance recorded yet." });
     expect(estimatedBalance({ ...loan(), terms: null }, START, d("2026-03-15"), { today: d("2026-12-31") })).toMatchObject({ amount: null });
     expect(estimatedBalance(loan({ ratePeriods: [] }), START, d("2026-03-15"), { today: d("2026-12-31") })).toMatchObject({ amount: null, reason: expect.stringContaining("No interest rate") });

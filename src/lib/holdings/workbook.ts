@@ -19,7 +19,7 @@
  *    and is one undoable change. Formulas in input cells are refused, not
  *    evaluated. The same file imported twice changes nothing.
  */
-import { daysInMonth, fromParts, isLocalDate, toParts, type LocalDate } from "../dates";
+import { formatUkDate, daysInMonth, fromParts, isLocalDate, toParts, type LocalDate } from "../dates";
 import { columnName, headerRowOf, writeXlsx, type XlsxCell, type XlsxColumn, type XlsxSheet } from "../export/xlsx";
 import { dateFromSerial, readXlsx, type ReadCell, type ReadSheet } from "../export/xlsx-read";
 import type { Id } from "../ids";
@@ -935,10 +935,10 @@ function applyNewValue(state: RunState, holdingId: HoldingId, value: ValueInput,
   const same = effectiveValuations(state.doc, holdingId).find((v) => v.date === value.date);
   if (same) {
     if (same.amount === value.amount) return "same";
-    throw new ConflictError(`There is already a value of ${amountText(state, holdingId, same.amount)} on ${value.date}. To change it, edit that row on the Valuation history sheet.`);
+    throw new ConflictError(`There is already a value of ${amountText(state, holdingId, same.amount)} on ${formatUkDate(value.date)}. To change it, edit that row on the Valuation history sheet.`);
   }
   state.doc = recordValue(state.doc, holdingId, value, state.now).doc;
-  messages.push(`Value ${amountText(state, holdingId, value.amount)} on ${value.date}`);
+  messages.push(`Value ${amountText(state, holdingId, value.amount)} on ${formatUkDate(value.date)}`);
   return "added";
 }
 
@@ -1136,7 +1136,7 @@ function valueRow(state: RunState, row: ParsedRow): void {
       throw new ConflictError("This value was corrected after the workbook was made. Export a new workbook and correct the newest value.");
     }
     state.doc = correctValue(state.doc, existing.id, input, state.now).doc;
-    messages.push(`Corrected: ${amountText(state, holding.id, existing.amount)} on ${existing.date} → ${amountText(state, holding.id, input.amount)} on ${input.date} (the original is kept)`);
+    messages.push(`Corrected: ${amountText(state, holding.id, existing.amount)} on ${formatUkDate(existing.date)} → ${amountText(state, holding.id, input.amount)} on ${formatUkDate(input.date)} (the original is kept)`);
     return "update";
   });
 }

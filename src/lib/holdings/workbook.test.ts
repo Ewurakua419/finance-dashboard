@@ -218,7 +218,7 @@ describe("the household valuation workbook (§9.2)", () => {
     expect(preview.rows.filter((r) => r.action === "error" || r.action === "conflict")).toEqual([]);
     expect(preview.counts).toMatchObject({ add: 3, update: 4 });
     expect(preview.rows.find((r) => r.sheet === "Valuation history" && r.action === "update")?.label).toBe("SYNTHETIC family loan on 2026-02-01");
-    expect(preview.rows.find((r) => r.label === "SYNTHETIC rainy day")?.messages).toEqual(["Changes: Name", "Value 10600.00 on 2026-04-30"]);
+    expect(preview.rows.find((r) => r.label === "SYNTHETIC rainy day")?.messages).toEqual(["Changes: Name", "Value 10600.00 on 30/04/2026"]);
     expect(preview.rows.find((r) => r.sheet === "Valuation history" && r.action === "update")?.messages[0]).toContain("(the original is kept)");
 
     const { doc: next } = applyImport(doc, parsed, later(20));

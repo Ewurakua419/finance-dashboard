@@ -373,8 +373,8 @@ The outputs are:
 
 In both bases:
 - **Regular payments.** Only confirmed series are used (detected ones are counted in a warning). Income series must have the income role; own-account transfers and card repayments are skipped.
-- **Due since the last statement.** The starting balance stops at each account's last statement. Confirmed payments and income due after it, up to and including today, are therefore added to the first row and marked `due` ("due, not yet in your statements"). `SeriesView.statementsTo` gives the cut-off; it ignores rows typed by hand, because the balance does too. A payment typed by hand after the cut-off counts at its own date and amount instead of the expected one. A planned item that replaces a payment uses the same cut-off. Each line drops out once a statement covers its date. Statements more than 31 days old give a warning, because everyday spending since then isn't included.
-- **Loans.** After today, a series linked to a loan uses the amortisation schedule's payments (D58); a payment already due uses its usual amount. If the schedule stops (an unknown rate, for example), the regular payment is used and the reason is a warning.
+- **Due since the last statement.** The starting balance stops at each account's last statement. Confirmed payments and income due after it, up to and including today, are therefore added to the first row and marked `due` ("due, not yet in your statements"). `SeriesView.statementsTo` gives the cut-off; it ignores rows typed by hand, because the balance does too. A payment typed by hand after the cut-off counts at its own date and amount instead of the expected one. A planned item that replaces a payment uses the same cut-off; any other planned item uses the latest current-account statement (then savings; with none, only today counts). Each line drops out once a statement covers its date. Statements more than 31 days old give a warning, because everyday spending since then isn't included.
+- **Loans.** After today, a series linked to a loan uses the amortisation schedule's payments (D58); a payment already due uses its usual amount. Once the loan is paid off (a zero balance, or a schedule that ended by today), its payment stops after the payoff date and a warning says so. If the schedule stops (an unknown rate, for example), the regular payment is used and the reason is a warning.
 - **Possible problems are named.** A payment that may have ended, a goal milestone with no exchange rate, and regular saving alongside planned goal saving (possibly the same money) each give a warning.
 - **Replaced payments.** A planned item that replaces a series stops it from the item's start. An amount of 0 just ends it.
 - **Goals.** Goal saving goes out at each month end. Goal payments the funds can't cover go out on their dates. Unlinked milestones go out in full. Payments covered by money set aside are not cash-flow items: that money is already outside the starting cash.
@@ -420,6 +420,34 @@ Validation is strict:
 - notes may not contain six or more digits in a row.
 
 `workspace-v7.hfw` is now frozen and opens through the migration. `workspace-v8.hfw` is the current fixture. It holds inflation with a later change, a child linked to a beneficiary, a guided school plan with an own-rate termly milestone, a household goal, an unlinked GHS milestone, one pot shared between two goals, and planned items (one ending a regular payment).
+
+### D71. A scenario is a list of changes laid over a copy of the plan (§12, Phase 9)
+A scenario stores typed changes (13 kinds, `ScenarioChange`), never edited copies of records. `applyChanges` lays them over an in-memory copy of the plan, and the normal forecast, goal and loan engines run on that copy, so plan and scenario can't use different formulas. Changes start tomorrow: anything due up to today keeps the plan's figure. A change that can't be used (its record is gone, no exchange rate, it would move a payment into the past) is left out whole and reported.
+
+### D72. One basis for the plan and every scenario
+`scenarioContext` fixes the date, starting uncommitted cash, currency and horizon once, and both sides use it. Each change's own effect is worked out by adding the changes one at a time in the order listed, so the effects add up to the whole difference. The order matters, and the page says each effect is on top of the ones above.
+
+Loans with a confirmed, linked payment flow through the forecast. For any other loan, only the difference between its two schedules is added, because its usual payment is already inside normal spending.
+
+### D73. Forecast changes made for scenarios
+`forwardCashFlow` takes optional `ForecastAdjustments`; without them its plan result is unchanged. Three Phase 8 faults were fixed on the way: a loan whose schedule stops part-way carries on at its regular payment with a warning; recorded future overpayments are counted; a balance still owed at the end of the term gives a warning.
+
+### D74. Versions keep their results
+Saving stores the changes, the basis, the plan's results and the scenario's results. Earlier versions are never recalculated. "Recalculate" adds a version only where something moved. `compareScenarios` reads the saved results, warns when dates, horizons, currencies, starting cash, plans or packs differ, and sets `recalculable` only when recalculating would remove a difference (packs wouldn't).
+
+### D75. Adopting a scenario
+`reviewAdoption` runs the same code as `adoptScenario`, so the preview is what will happen. It writes only to goals, milestones, allocations, earmarks, planned items and planning assumptions. Exchange rates, loan terms, everyday spending and temporary or all-income changes are refused with the reason. The plan before is kept as a `PlanSnapshot` in the same undoable step. Up to 50 are kept; beyond that the owner removes one, and none is dropped silently.
+
+### D76. Assumption packs (§13)
+One column list drives both templates, the exports, the guide and the reader. A pack is identified by its ID and version: the same version with different figures is refused, and earlier versions stay. An imported pack is off. Switching it on only makes it available; it acts only as the listed changes of a scenario started from it. Measures with no calculation behind them are labelled reference only. Excel files go through the existing reader (D61).
+
+### D77. Decision records
+A decision keeps the names of the options as they were, the outcome, and which option was chosen (`choice`, required when several were compared). `choice` must be one of the options, and is null when the decision was put off or went against.
+
+### D78. Data version 9
+Version 9 adds `scenarios`, `assumptionPacks`, `decisions` and `planSnapshots`. `migrateV8ToV9` adds empty arrays. Validation checks every change, version order, pack row, date order and limit (200 scenarios, 50 versions and 100 changes each, 100 packs of 2,000 rows, 1,000 decisions, 50 snapshots). A change may point to a record that has since been removed, because a saved scenario is history.
+
+`workspace-v8.hfw` is now frozen and opens through the migration. `workspace-v9.hfw` is the current fixture.
 
 ## Build pipeline
 

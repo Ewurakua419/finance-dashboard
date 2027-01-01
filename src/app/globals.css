@@ -847,3 +847,47 @@ ul.callout li + li {
 .plans details > :not(summary) {
   margin-top: 0.6rem;
 }
+
+/* ── Phase 9: compare decisions ────────────────────────────────── */
+.plans .field > label.checkbox {
+  flex-direction: row;
+  align-items: center;
+}
+
+.plans .field > label > textarea {
+  width: 100%;
+  font: inherit;
+}
+
+.plans article.card > .card:not(form),
+.plans section > .card:not(form) {
+  display: flow-root;
+}
+
+.plans .nowrap {
+  white-space: nowrap;
+}
+
+.plans .num.wrap-text {
+  white-space: normal;
+}
+
+.plans .result-name {
+  min-width: min(15rem, 45vw);
+}
+
+.plans th .field-note {
+  font-weight: 400;
+}
+
+.plans .callout > p {
+  margin-bottom: 0;
+}
+
+.plans .callout > p:first-child {
+  margin-top: 0;
+}
+
+.plans .callout > * + * {
+  margin-top: 0.6rem;
+}

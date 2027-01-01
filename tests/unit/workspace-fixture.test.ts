@@ -46,6 +46,12 @@
  *    an education goal with planned saving and termly milestones, a household
  *    goal, an unlinked milestone, money set aside shared between two goals,
  *    and planned items (one ending a regular payment).
+ *    FROZEN since Phase 9. It must open through the v8 → v9 migration with no
+ *    scenarios, packs, decisions or kept plans.
+ *  - workspace-v9.hfw: data version 9 (Phase 9): the Phase 8 content built
+ *    with this build, plus an imported assumption pack (switched on), a
+ *    scenario started from it with two versions, an archived one, a decision
+ *    record, and a scenario adopted into the plan with the old plan kept.
  *    CURRENT. To regenerate it (only when deliberately starting a new fixture
  *    generation, never to "fix" a failing test):
  *      UPDATE_WORKSPACE_FIXTURE=1 npx vitest run tests/unit/workspace-fixture.test.ts
@@ -73,6 +79,7 @@ import { decideSeries, saveTagRule, setChangeThreshold, setCoverAccount, setEsse
 import { addAsset, addDebtEvent, addEarmark, addPropertyWithMortgages, correctValue, effectiveValuations, holdingForAccount, setEarmarkStatus, setRates } from "@/lib/holdings";
 import { addPlannedItem, addMilestone, createGuidedPlan, addGoal, setAllocation, setPlanningSettings } from "@/lib/planning";
 import { savePdfLayout } from "@/lib/pdf";
+import { addDecision, adoptScenario, importPack, packChanges, PACK_COLUMNS, readPack, saveScenario, scenarioContext, setPackEnabled, setScenarioStatus } from "@/lib/scenarios";
 import { CURRENT_SCHEMA_VERSION, createWorkspaceDocument, decodeDocument, encodeDocument, setAutoLockMinutes } from "@/lib/workspace";
 import { layoutFromPreview, nodePdfReader } from "../support/pdf";
 import { statement } from "../synthetic/csv-statements";
@@ -88,6 +95,7 @@ const V5_PASSPHRASE = "SYNTHETIC fixture passphrase v5";
 const V6_PASSPHRASE = "SYNTHETIC fixture passphrase v6";
 const V7_PASSPHRASE = "SYNTHETIC fixture passphrase v7";
 const V8_PASSPHRASE = "SYNTHETIC fixture passphrase v8";
+const V9_PASSPHRASE = "SYNTHETIC fixture passphrase v9";
 
 async function open(name: string, passphrase: string) {
   const bytes = toBytes(await readFile(fixture(name)));
@@ -561,23 +569,18 @@ async function buildV8Document() {
   return doc;
 }
 
-describe("committed v8 workspace fixture (current)", () => {
-  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v8 fixture", async () => {
-    const master = await deriveMasterKey(V8_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
-    await writeFile(fixture("workspace-v8.hfw"), await encryptWorkspace(encodeDocument(await buildV8Document()), master));
-  });
-
+describe("committed v8 workspace fixture (frozen)", () => {
   it("exists and has production key settings", async () => {
     expect(existsSync(fixture("workspace-v8.hfw"))).toBe(true);
     const { header } = await open("workspace-v8.hfw", V8_PASSPHRASE);
     expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
   });
 
-  it("opens with this build with its assumptions, child, goals, milestones, allocations and planned items intact", async () => {
+  it("opens through the v8 → v9 upgrade with its assumptions, child, goals, milestones, allocations and planned items intact", async () => {
     const { decoded } = await open("workspace-v8.hfw", V8_PASSPHRASE);
-    expect(decoded).toMatchObject({ fromVersion: 8, migrated: false });
-    expect(CURRENT_SCHEMA_VERSION).toBe(8);
+    expect(decoded).toMatchObject({ fromVersion: 8, migrated: true });
     const doc = decoded.document;
+    expect([doc.scenarios, doc.assumptionPacks, doc.decisions, doc.planSnapshots]).toEqual([[], [], [], []]);
     expect(doc.planning).toEqual({ inflationRate: "3", inflationBaseDate: "2026-12-01", inflationPeriods: [{ from: "2028-01-01", rate: "2.5" }], forecastBasis: "normal-month", normalMonths: 6, normalMethod: "median", horizonMonths: 36 });
     const ama = doc.children[0];
     expect(ama).toMatchObject({ nickname: "SYNTHETIC Ama", birthYear: 2016, beneficiaryId: doc.beneficiaries.find((b) => b.nickname === "SYNTHETIC Ama")?.id });
@@ -598,6 +601,67 @@ describe("committed v8 workspace fixture (current)", () => {
     // Earlier content is still there.
     expect(doc.liabilities.find((l) => l.type === "mortgage")?.terms?.ratePeriods).toHaveLength(2);
     expect(doc.earmarks).toHaveLength(3);
+    expect(JSON.stringify(doc)).not.toContain("99990001");
+  });
+});
+
+const V9_PACK_CSV = [
+  PACK_COLUMNS.map((c) => c.header).join(","),
+  "synthetic-outlook,SYNTHETIC outlook,2027-01,1,Cautious,Household inflation,5,% a year,,UK,,2028-12-31,What-if,Nominal,,,,",
+  "synthetic-outlook,SYNTHETIC outlook,2027-01,2,Cautious,Exchange rate change,10,% change,EUR,,,,What-if,,,,,",
+  "synthetic-outlook,SYNTHETIC outlook,2027-01,3,Cautious,Property price growth,2,% a year,,UK,,,Forecast,Nominal,SYNTHETIC publisher,https://example.invalid/,2026-11-01,SYNTHETIC note",
+].join("\r\n");
+
+/** Phase 9 additions on top of the Phase 8 content. */
+async function buildV9Document() {
+  let doc = await buildV8Document();
+  const d = (x: string) => x as LocalDate;
+  const today = d("2026-12-26");
+  const imported = importPack(doc, await readPack(doc, utf8Encode(V9_PACK_CSV), "SYNTHETIC-pack.csv", today), T0);
+  doc = setPackEnabled(imported.doc, imported.pack.id, true, T0);
+  const pack = doc.assumptionPacks[0];
+  const mortgage = doc.liabilities.find((l) => l.type === "mortgage");
+  const car = doc.plannedItems.find((p) => p.name === "SYNTHETIC car replacement");
+  if (!pack || !mortgage || !car) throw new Error("fixture setup failed: Phase 8 content");
+  const use = packChanges(doc, pack, "Cautious", today);
+  const cautious = saveScenario(doc, { id: null, name: "SYNTHETIC cautious", note: "", changes: use.changes, packs: [use.pack] }, today, T0);
+  doc = saveScenario(cautious.doc, { id: cautious.scenario.id, name: "SYNTHETIC cautious", note: "SYNTHETIC with overpaying", changes: [...use.changes, { kind: "overpay", debtId: mortgage.id, monthly: 10_000, from: d("2027-02-01"), lump: 0, lumpDate: null }], packs: [use.pack] }, today, T0).doc;
+  const later = saveScenario(doc, { id: null, name: "SYNTHETIC car later", note: "", changes: [{ kind: "planned", itemId: car.id, skip: false, amount: 1_000_000, shiftMonths: 6 }], packs: [] }, today, T0);
+  doc = adoptScenario(later.doc, later.scenario.id, scenarioContext(later.doc, today).series, today, T0).doc;
+  doc = setScenarioStatus(doc, [later.scenario.id], "archived", T0);
+  return addDecision(doc, { date: today, title: "SYNTHETIC car", options: ["SYNTHETIC car later", "Your plan"], decision: "adopted", choice: "SYNTHETIC car later", reason: "SYNTHETIC reason", uncertainties: "", action: "", reviewDate: d("2027-06-01"), result: "" }, T0).doc;
+}
+
+describe("committed v9 workspace fixture (current)", () => {
+  it.runIf(process.env.UPDATE_WORKSPACE_FIXTURE === "1")("regenerates the v9 fixture", async () => {
+    const master = await deriveMasterKey(V9_PASSPHRASE, newKdfParams(KDF_ITERATIONS));
+    await writeFile(fixture("workspace-v9.hfw"), await encryptWorkspace(encodeDocument(await buildV9Document()), master));
+  });
+
+  it("exists and has production key settings", async () => {
+    expect(existsSync(fixture("workspace-v9.hfw"))).toBe(true);
+    const { header } = await open("workspace-v9.hfw", V9_PASSPHRASE);
+    expect(header.kdf.iterations).toBe(KDF_ITERATIONS);
+  });
+
+  it("opens with this build with its pack, scenario versions, decision and kept plan intact", async () => {
+    const { decoded } = await open("workspace-v9.hfw", V9_PASSPHRASE);
+    expect(decoded).toMatchObject({ fromVersion: 9, migrated: false });
+    expect(CURRENT_SCHEMA_VERSION).toBe(9);
+    const doc = decoded.document;
+    expect(doc.assumptionPacks).toEqual([expect.objectContaining({ packKey: "synthetic-outlook", version: "2027-01", enabled: true, fileName: "SYNTHETIC-pack.csv" })]);
+    expect(doc.assumptionPacks[0]?.rows.map((r) => [r.measure, r.value])).toEqual([["household-inflation", "5"], ["fx-change", "10"], ["property-growth", "2"]]);
+    const [cautious, later] = doc.scenarios;
+    expect(cautious?.versions.map((v) => [v.version, v.changes.map((c) => c.kind), v.packs.length])).toEqual([[1, ["inflation", "fx"], 1], [2, ["inflation", "fx", "overpay"], 1]]);
+    expect(cautious?.versions[0]?.changes[0]).toEqual({ kind: "inflation", rate: "5", periods: [{ from: "2029-01-01", rate: "3" }] });
+    expect(cautious?.versions[1]?.outcome.closings).toHaveLength(37);
+    expect(later).toMatchObject({ status: "archived", adoptedAt: "2026-12-26T10:00:00.000Z" });
+    expect(doc.plannedItems.find((p) => p.name === "SYNTHETIC car replacement")).toMatchObject({ amount: 1_000_000, start: "2028-09-01" });
+    expect(doc.planSnapshots[0]?.plannedItems.find((p) => p.name === "SYNTHETIC car replacement")).toMatchObject({ amount: 1_200_000, start: "2028-03-01" });
+    expect(doc.decisions).toEqual([expect.objectContaining({ title: "SYNTHETIC car", decision: "adopted", reviewDate: "2027-06-01" })]);
+    // Earlier content is still there.
+    expect(doc.goals).toHaveLength(2);
+    expect(doc.liabilities.find((l) => l.type === "mortgage")?.terms?.ratePeriods).toHaveLength(2);
     expect(JSON.stringify(doc)).not.toContain("99990001");
   });
 });

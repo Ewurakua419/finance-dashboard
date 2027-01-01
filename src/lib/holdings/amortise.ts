@@ -25,7 +25,7 @@
  *    schedule stops there and says which assumption is missing. A rate is
  *    never assumed to last for ever.
  */
-import { addDays, daysBetween, daysInMonth, fromParts, toParts, type LocalDate } from "../dates";
+import { formatUkDate, addDays, daysBetween, daysInMonth, fromParts, toParts, type LocalDate } from "../dates";
 import type { Liability, RatePeriod, Valuation } from "../workspace/schema";
 
 export interface PaymentSeen {
@@ -197,7 +197,7 @@ export function schedule(debt: Liability, observations: readonly Valuation[], op
   const sorted = [...observations].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const anchorLimit = options.anchorOnOrBefore ?? options.today;
   const anchorObs = [...sorted].reverse().find((v) => v.date <= anchorLimit) ?? null;
-  if (!anchorObs) return empty(sorted.length ? `No balance recorded on or before ${anchorLimit}; the first is on ${sorted[0]?.date}.` : "No balance recorded yet. Enter the outstanding balance and its date.");
+  if (!anchorObs) return empty(sorted.length ? `No balance recorded on or before ${formatUkDate(anchorLimit)}; the first is on ${formatUkDate((sorted[0] as Valuation).date)}.` : "No balance recorded yet. Enter the outstanding balance and its date.");
   const anchor = { date: anchorObs.date, amount: anchorObs.amount, source: anchorObs.source };
   if (!terms) return empty("Add the loan's terms (payment, rate, end date) to calculate a schedule.", anchor);
   if (anchorObs.amount === 0) return { ...empty("Paid off.", anchor), stoppedReason: null, payoffDate: anchorObs.date };
@@ -240,7 +240,7 @@ export function schedule(debt: Liability, observations: readonly Valuation[], op
     const rate = rates(p);
     if (rate === null) {
       const current = rateOn(terms.ratePeriods, p);
-      stoppedReason = current ? `The rate from ${current.from} isn't known. Enter the rate, or an assumed rate, to continue the schedule.` : `No interest rate is recorded for ${p}. Add the rate period (or an assumed rate) to continue.`;
+      stoppedReason = current ? `The rate from ${formatUkDate(current.from)} isn't known. Enter the rate, or an assumed rate, to continue the schedule.` : `No interest rate is recorded for ${formatUkDate(p)}. Add the rate period (or an assumed rate) to continue.`;
       break;
     }
     const opening = balance;
@@ -295,7 +295,7 @@ export function schedule(debt: Liability, observations: readonly Valuation[], op
       break;
     }
     if (monthsLeft !== null && monthsLeft <= 0 && terms.repayment !== "interest-only") {
-      stoppedReason = `The recorded end date (${end}) has passed but a balance is still owed: check the balance or the end date.`;
+      stoppedReason = `The recorded end date (${formatUkDate(end as LocalDate)}) has passed but a balance is still owed: check the balance or the end date.`;
       break;
     }
     // What was paid.
@@ -399,7 +399,7 @@ function explain(o: Valuation, estimate: number): string {
 export function estimatedBalance(debt: Liability, observations: readonly Valuation[], date: LocalDate, options: Omit<ScheduleOptions, "until" | "anchorOnOrBefore">): { amount: number; basis: BalanceBasis; from: Valuation; schedule: Schedule } | { amount: null; reason: string; from: Valuation | null } {
   const prior = [...observations].filter((v) => v.date <= date).sort((a, b) => (a.date < b.date ? -1 : 1));
   const from = prior.at(-1) ?? null;
-  if (!from) return { amount: null, reason: observations.length ? `No balance recorded on or before ${date}.` : "No balance recorded yet.", from: null };
+  if (!from) return { amount: null, reason: observations.length ? `No balance recorded on or before ${formatUkDate(date)}.` : "No balance recorded yet.", from: null };
   if (from.date === date || !debt.terms) {
     if (from.date === date) return { amount: from.amount, basis: SOURCE_BASIS[from.source], from, schedule: schedule(debt, observations, { ...options, until: date, anchorOnOrBefore: date }) };
     return { amount: null, reason: "Add the loan's terms to estimate the balance after the last recorded one.", from };

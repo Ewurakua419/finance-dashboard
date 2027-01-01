@@ -30,6 +30,10 @@
  *    three separate records, explicit allocations of money set aside to
  *    goals, planned future costs and income for the forward cash flow, and
  *    the household planning assumptions (inflation and forecast settings).
+ *  - Data version 9 (Phase 9, scenarios): named what-if scenarios with their
+ *    saved versions and frozen results, imported assumption packs, decision
+ *    records, and dated snapshots of the plan taken before a scenario was
+ *    adopted.
  * Each version is reached from the previous one by a numbered migration
  * (./migrate.ts), never by silently changing an existing version.
  */
@@ -38,7 +42,7 @@ import type { Id } from "../ids";
 import type { CurrencyCode } from "../money";
 
 export const WORKSPACE_SCHEMA = "household-finance/workspace";
-export const CURRENT_SCHEMA_VERSION = 8;
+export const CURRENT_SCHEMA_VERSION = 9;
 
 export const AUTO_LOCK_DEFAULT_MINUTES = 10;
 export const AUTO_LOCK_MIN_MINUTES = 1;
@@ -635,6 +639,14 @@ export type AuditAction =
   | "workbook.imported"
   | "plan.saved"
   | "plan.removed"
+  | "scenario.saved"
+  | "scenario.removed"
+  | "scenario.adopted"
+  | "pack.imported"
+  | "pack.changed"
+  | "pack.removed"
+  | "decision.saved"
+  | "decision.removed"
   | "change.undone";
 
 export const AUDIT_ACTIONS: readonly AuditAction[] = [
@@ -692,6 +704,14 @@ export const AUDIT_ACTIONS: readonly AuditAction[] = [
   "workbook.imported",
   "plan.saved",
   "plan.removed",
+  "scenario.saved",
+  "scenario.removed",
+  "scenario.adopted",
+  "pack.imported",
+  "pack.changed",
+  "pack.removed",
+  "decision.saved",
+  "decision.removed",
   "change.undone",
 ];
 
@@ -1313,6 +1333,214 @@ export const MAX_INFLATION_PERIODS = 50;
 export const MIN_HORIZON_MONTHS = 12;
 export const MAX_HORIZON_MONTHS = 600;
 
+// ── Scenarios, assumption packs and decisions (PRD §12 and §13, Phase 9) ────
+
+/**
+ * One change a scenario makes to the owner's plan. Changes never touch the
+ * real records: they are laid over a copy when the scenario is worked out.
+ * Percentage changes are numbers with up to 2 decimals and may be negative;
+ * an assumed return may be negative too (a stress test).
+ */
+export type ScenarioChange =
+  /** A different household inflation rate, with optional later changes. */
+  | { readonly kind: "inflation"; readonly rate: string; readonly periods: readonly InflationPeriod[] }
+  /** One unit of `currency` costs this much more (or less) of the reporting currency. */
+  | { readonly kind: "fx"; readonly currency: CurrencyCode; readonly percent: number }
+  /** Regular income (one payment, or all of it) changes by a percentage between two dates; −100 stops it. */
+  | { readonly kind: "income"; readonly seriesId: Id<"recurring"> | null; readonly percent: number; readonly from: LocalDate; readonly until: LocalDate | null }
+  /** Everyday spending changes by a percentage between two dates. */
+  | { readonly kind: "everyday"; readonly percent: number; readonly from: LocalDate; readonly until: LocalDate | null }
+  /** An extra cost or income that isn't in the plan. */
+  | { readonly kind: "item"; readonly name: string; readonly direction: PlanDirection; readonly amount: number; readonly currency: CurrencyCode; readonly frequency: PlanFrequency; readonly start: LocalDate; readonly end: LocalDate | null; readonly inflated: boolean }
+  /** A planned cost or income left out, at another amount, or moved by whole months. */
+  | { readonly kind: "planned"; readonly itemId: Id<"commitment">; readonly skip: boolean; readonly amount: number | null; readonly shiftMonths: number }
+  /** A goal's costs, dates, monthly saving, assumed return or own inflation. Null keeps the plan's. */
+  | { readonly kind: "goal"; readonly goalId: Id<"goal">; readonly costPercent: number; readonly shiftMonths: number; readonly monthlySaving: number | null; readonly assumedReturn: string | null; readonly inflationRate: string | null }
+  /** Money set aside allocated to a goal (the whole amount for that goal; 0 ends it). */
+  | { readonly kind: "allocation"; readonly earmarkId: Id<"earmark">; readonly goalId: Id<"goal">; readonly amount: number }
+  /** Money set aside that the scenario frees up as cash. */
+  | { readonly kind: "release"; readonly earmarkId: Id<"earmark">; readonly amount: number }
+  /** Extra mortgage or loan payments. */
+  | { readonly kind: "overpay"; readonly debtId: Id<"liability">; readonly monthly: number; readonly from: LocalDate; readonly lump: number; readonly lumpDate: LocalDate | null }
+  | { readonly kind: "refinance"; readonly debtId: Id<"liability">; readonly from: LocalDate; readonly rate: string; readonly termMonths: number | null; readonly fee: number; readonly feeAdded: boolean }
+  /** A different rate from a date. */
+  | { readonly kind: "loan-rate"; readonly debtId: Id<"liability">; readonly from: LocalDate; readonly rate: string }
+  /** Money invested instead, in the reporting currency, at a return the owner assumes. */
+  | { readonly kind: "invest"; readonly monthly: number; readonly lump: number; readonly from: LocalDate; readonly annualReturn: string };
+export type ScenarioChangeKind = ScenarioChange["kind"];
+export const SCENARIO_CHANGE_KINDS: readonly ScenarioChangeKind[] = ["inflation", "fx", "income", "everyday", "item", "planned", "goal", "allocation", "release", "overpay", "refinance", "loan-rate", "invest"];
+
+/** The results kept with a saved scenario, in the reporting currency. */
+export interface ScenarioOutcome {
+  /** Each month's closing cash, from the month of the basis date. */
+  readonly closings: readonly number[];
+  readonly totalIn: number;
+  readonly totalOut: number;
+  readonly lowest: number;
+  /** "YYYY-MM". */
+  readonly lowestMonth: string;
+  readonly firstShortfall: string | null;
+  /** Closing cash in today's money, or null when household inflation isn't set. */
+  readonly endToday: number | null;
+  readonly goalsStillNeeded: number;
+  /** Interest still to pay on loans with terms (up to 50 years), or null when it can't be worked out. */
+  readonly loanInterest: number | null;
+  /** Fees and early repayment charges. */
+  readonly loanCharges: number;
+  readonly loanBalanceAtEnd: number | null;
+  /** When the last loan is paid off, or null when it isn't within reach. */
+  readonly loanPayoff: LocalDate | null;
+  /** What the scenario's own investments would be worth at the end, at the assumed return. */
+  readonly invested: number;
+}
+
+/** What a saved version was worked out from, so results on different bases are never mixed up silently. */
+export interface ScenarioBasis {
+  readonly date: LocalDate;
+  readonly startingCash: number;
+  readonly currency: CurrencyCode;
+  readonly horizonMonths: number;
+}
+
+export interface ScenarioPackRef {
+  readonly packKey: string;
+  readonly name: string;
+  readonly version: string;
+}
+
+export interface ScenarioVersion {
+  readonly version: number;
+  readonly savedAt: IsoInstant;
+  readonly note: string;
+  readonly changes: readonly ScenarioChange[];
+  /** Packs the changes came from. */
+  readonly packs: readonly ScenarioPackRef[];
+  readonly basis: ScenarioBasis;
+  /** The plan as it was, worked out on the same basis. */
+  readonly plan: ScenarioOutcome;
+  readonly outcome: ScenarioOutcome;
+}
+
+export type ScenarioStatus = "active" | "archived";
+export const SCENARIO_STATUSES: readonly ScenarioStatus[] = ["active", "archived"];
+
+export interface Scenario {
+  readonly id: Id<"scenario">;
+  readonly name: string;
+  readonly status: ScenarioStatus;
+  /** Oldest first; the last one is current. Never empty. */
+  readonly versions: readonly ScenarioVersion[];
+  readonly adoptedAt: IsoInstant | null;
+  readonly createdAt: IsoInstant;
+  readonly updatedAt: IsoInstant;
+}
+
+/** What a pack row measures. Only some have a calculation that can use them; the rest are kept for reference. */
+export type PackMeasure =
+  | "household-inflation"
+  | "education-inflation"
+  | "income-change"
+  | "everyday-change"
+  | "investment-return"
+  | "mortgage-rate"
+  | "fx-change"
+  | "fx-rate"
+  | "property-growth"
+  | "wage-growth"
+  | "price-index"
+  | "tax-parameter"
+  | "other";
+export const PACK_MEASURES: readonly PackMeasure[] = ["household-inflation", "education-inflation", "income-change", "everyday-change", "investment-return", "mortgage-rate", "fx-change", "fx-rate", "property-growth", "wage-growth", "price-index", "tax-parameter", "other"];
+export type PackRowType = "reference" | "forecast" | "hypothetical";
+export const PACK_ROW_TYPES: readonly PackRowType[] = ["reference", "forecast", "hypothetical"];
+export type PackValueBasis = "nominal" | "real" | "gross" | "net" | "not-stated";
+export const PACK_VALUE_BASES: readonly PackValueBasis[] = ["nominal", "real", "gross", "net", "not-stated"];
+
+export interface PackRow {
+  readonly rowKey: string;
+  /** e.g. "Cautious"; rows with the same name are used together. */
+  readonly scenario: string;
+  readonly measure: PackMeasure;
+  /** An exact decimal as typed, e.g. "3.5" or "-10". */
+  readonly value: string;
+  readonly unit: string;
+  readonly currency: CurrencyCode | null;
+  readonly place: string;
+  readonly from: LocalDate | null;
+  readonly until: LocalDate | null;
+  readonly type: PackRowType;
+  readonly valueBasis: PackValueBasis;
+  /** Source text is shown as plain text only: never opened, never run. */
+  readonly source: string;
+  readonly reference: string;
+  readonly sourceDate: LocalDate | null;
+  readonly notes: string;
+}
+
+export interface AssumptionPack {
+  readonly id: Id<"assumptionPack">;
+  /** The pack's own ID from the file; with the version it identifies the pack. */
+  readonly packKey: string;
+  readonly name: string;
+  readonly version: string;
+  readonly fileName: string;
+  readonly importedAt: IsoInstant;
+  /** Switched off packs are kept but can't be used in new scenarios. */
+  readonly enabled: boolean;
+  readonly rows: readonly PackRow[];
+}
+
+export type DecisionOutcome = "adopted" | "chosen" | "deferred" | "rejected";
+export const DECISION_OUTCOMES: readonly DecisionOutcome[] = ["adopted", "chosen", "deferred", "rejected"];
+
+/** A short record of a decision (§12). */
+export interface Decision {
+  readonly id: Id<"decision">;
+  readonly date: LocalDate;
+  readonly title: string;
+  /** The scenarios compared, by name as they were (a scenario can be removed later). */
+  readonly options: readonly string[];
+  readonly decision: DecisionOutcome;
+  /** Which of the options was chosen. Null when none was, or nothing was compared. */
+  readonly choice: string | null;
+  readonly reason: string;
+  readonly uncertainties: string;
+  readonly action: string;
+  readonly reviewDate: LocalDate | null;
+  /** What actually happened, added later. */
+  readonly result: string;
+  readonly createdAt: IsoInstant;
+  readonly updatedAt: IsoInstant;
+}
+
+/** The plan as it was just before a scenario was adopted. Kept for reference, never changed. */
+export interface PlanSnapshot {
+  readonly id: Id<"planSnapshot">;
+  readonly takenAt: IsoInstant;
+  readonly reason: string;
+  readonly planning: PlanningSettings;
+  readonly goals: readonly Goal[];
+  readonly milestones: readonly Milestone[];
+  readonly allocations: readonly Allocation[];
+  readonly plannedItems: readonly PlannedItem[];
+  readonly earmarks: readonly Earmark[];
+}
+
+export const MAX_SCENARIOS = 200;
+export const MAX_SCENARIO_VERSIONS = 50;
+export const MAX_SCENARIO_CHANGES = 100;
+export const MAX_PACKS = 100;
+export const MAX_PACK_ROWS = 2_000;
+export const MAX_DECISIONS = 1_000;
+export const MAX_PLAN_SNAPSHOTS = 50;
+export const MAX_CHANGE_PERCENT = 1_000;
+export const DECISION_TEXT_MAX = 500;
+export const MAX_SHIFT_MONTHS = 240;
+/** An exact decimal, at most 6 places, possibly negative. */
+/** An annual return a scenario may assume: like PERCENT_TEXT, but it can be a loss (more than −100). */
+export const RETURN_TEXT = /^-?(0|[1-9]\d{0,2})(\.\d{1,4})?$/;
+export const PACK_VALUE_TEXT = /^-?(0|[1-9]\d{0,8})(\.\d{1,6})?$/;
+
 export const MAX_ASSETS = 1_000;
 export const MAX_LIABILITIES = 1_000;
 export const MAX_VALUATIONS = 50_000;
@@ -1370,5 +1598,9 @@ export interface WorkspaceDocument {
   readonly milestones: readonly Milestone[];
   readonly allocations: readonly Allocation[];
   readonly plannedItems: readonly PlannedItem[];
+  readonly scenarios: readonly Scenario[];
+  readonly assumptionPacks: readonly AssumptionPack[];
+  readonly decisions: readonly Decision[];
+  readonly planSnapshots: readonly PlanSnapshot[];
   readonly audit: readonly AuditEntry[];
 }

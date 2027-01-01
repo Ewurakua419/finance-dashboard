@@ -218,6 +218,38 @@ import {
   PLAN_FREQUENCIES,
   PRICE_BASES,
   VERIFICATIONS,
+  DECISION_OUTCOMES,
+  DECISION_TEXT_MAX,
+  MAX_CHANGE_PERCENT,
+  MAX_DECISIONS,
+  MAX_PACKS,
+  MAX_PACK_ROWS,
+  MAX_PLAN_SNAPSHOTS,
+  MAX_SCENARIOS,
+  MAX_SCENARIO_CHANGES,
+  MAX_SCENARIO_VERSIONS,
+  MAX_SHIFT_MONTHS,
+  RETURN_TEXT,
+  PACK_MEASURES,
+  PACK_ROW_TYPES,
+  PACK_VALUE_BASES,
+  PACK_VALUE_TEXT,
+  SCENARIO_CHANGE_KINDS,
+  SCENARIO_STATUSES,
+  type AssumptionPack,
+  type Decision,
+  type DecisionOutcome,
+  type PackMeasure,
+  type PackRow,
+  type PackRowType,
+  type PackValueBasis,
+  type PlanSnapshot,
+  type Scenario,
+  type ScenarioChange,
+  type ScenarioChangeKind,
+  type ScenarioOutcome,
+  type ScenarioStatus,
+  type ScenarioVersion,
 } from "./schema";
 
 export class InvalidWorkspaceContentError extends Error {
@@ -1632,6 +1664,273 @@ function checkPlanningRelations(doc: Omit<WorkspaceDocument, "audit">): void {
   });
 }
 
+// ── Scenarios, packs, decisions and snapshots (version 9) ───────────────────
+
+const YEAR_MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+/** A change in percent, up to 2 decimals: −100 (stops) to +1,000. */
+function percentChange(value: unknown, path: string): number {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < -100 || value > MAX_CHANGE_PERCENT || Number(value.toFixed(2)) !== value) fail(path, `expected a percentage from -100 to ${MAX_CHANGE_PERCENT}, up to 2 decimals`);
+  return value;
+}
+
+/** An assumed annual return, which may be a loss. */
+function returnText(value: unknown, path: string): string {
+  if (typeof value !== "string" || !RETURN_TEXT.test(value) || Number(value) <= -100) fail(path, "expected an annual return such as 5 or -10");
+  return value;
+}
+
+function dateRange(from: unknown, until: unknown, path: string): { from: LocalDate; until: LocalDate | null } {
+  const start = date(from, `${path}.from`);
+  const end = optionalDate(until, `${path}.until`);
+  if (end !== null && end < start) fail(`${path}.until`, "is before the start");
+  return { from: start, until: end };
+}
+
+function inflationPeriodList(value: unknown, path: string): { from: LocalDate; rate: string }[] {
+  const periods = array(value, path, MAX_INFLATION_PERIODS).map((v, i) => {
+    const q = object(v, `${path}[${i}]`, ["from", "rate"]);
+    return { from: date(q.from, `${path}[${i}].from`), rate: percentText(q.rate, `${path}[${i}].rate`) };
+  });
+  periods.forEach((q, i) => {
+    const prev = periods[i - 1];
+    if (prev && q.from <= prev.from) fail(`${path}[${i}].from`, "periods must be in date order, one per date");
+  });
+  return periods;
+}
+
+function scenarioChange(value: unknown, path: string): ScenarioChange {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) fail(path, "expected an object");
+  const kind = oneOf<ScenarioChangeKind>((value as Obj).kind, `${path}.kind`, SCENARIO_CHANGE_KINDS);
+  const read = (...keys: string[]) => object(value, path, ["kind", ...keys]);
+  switch (kind) {
+    case "inflation": {
+      const o = read("rate", "periods");
+      return { kind, rate: percentText(o.rate, `${path}.rate`), periods: inflationPeriodList(o.periods, `${path}.periods`) };
+    }
+    case "fx": {
+      const o = read("currency", "percent");
+      const percent = percentChange(o.percent, `${path}.percent`);
+      if (percent === -100) fail(`${path}.percent`, "a currency can't lose all its value");
+      return { kind, currency: currency(o.currency, `${path}.currency`), percent };
+    }
+    case "income": {
+      const o = read("seriesId", "percent", "from", "until");
+      return { kind, seriesId: optionalId("recurring", o.seriesId, `${path}.seriesId`), percent: percentChange(o.percent, `${path}.percent`), ...dateRange(o.from, o.until, path) };
+    }
+    case "everyday": {
+      const o = read("percent", "from", "until");
+      return { kind, percent: percentChange(o.percent, `${path}.percent`), ...dateRange(o.from, o.until, path) };
+    }
+    case "item": {
+      const o = read("name", "direction", "amount", "currency", "frequency", "start", "end", "inflated");
+      const frequency = oneOf<PlanFrequency>(o.frequency, `${path}.frequency`, PLAN_FREQUENCIES);
+      const start = date(o.start, `${path}.start`);
+      const end = optionalDate(o.end, `${path}.end`);
+      if (end !== null && (end < start || frequency === "once")) fail(`${path}.end`, "doesn't fit the start and frequency");
+      return { kind, name: plainNote(o.name, `${path}.name`, false), direction: oneOf<PlanDirection>(o.direction, `${path}.direction`, PLAN_DIRECTIONS), amount: positiveMinor(o.amount, `${path}.amount`), currency: currency(o.currency, `${path}.currency`), frequency, start, end, inflated: bool(o.inflated, `${path}.inflated`) };
+    }
+    case "planned": {
+      const o = read("itemId", "skip", "amount", "shiftMonths");
+      return { kind, itemId: id("commitment", o.itemId, `${path}.itemId`), skip: bool(o.skip, `${path}.skip`), amount: o.amount === null ? null : positiveMinor(o.amount, `${path}.amount`), shiftMonths: integer(o.shiftMonths, `${path}.shiftMonths`, -MAX_SHIFT_MONTHS, MAX_SHIFT_MONTHS) };
+    }
+    case "goal": {
+      const o = read("goalId", "costPercent", "shiftMonths", "monthlySaving", "assumedReturn", "inflationRate");
+      const costPercent = percentChange(o.costPercent, `${path}.costPercent`);
+      if (costPercent === -100) fail(`${path}.costPercent`, "a goal needs some cost");
+      return { kind, goalId: id("goal", o.goalId, `${path}.goalId`), costPercent, shiftMonths: integer(o.shiftMonths, `${path}.shiftMonths`, -MAX_SHIFT_MONTHS, MAX_SHIFT_MONTHS), monthlySaving: o.monthlySaving === null ? null : nonNegativeMinor(o.monthlySaving, `${path}.monthlySaving`), assumedReturn: o.assumedReturn === null ? null : returnText(o.assumedReturn, `${path}.assumedReturn`), inflationRate: optionalPercent(o.inflationRate, `${path}.inflationRate`) };
+    }
+    case "allocation": {
+      const o = read("earmarkId", "goalId", "amount");
+      return { kind, earmarkId: id("earmark", o.earmarkId, `${path}.earmarkId`), goalId: id("goal", o.goalId, `${path}.goalId`), amount: nonNegativeMinor(o.amount, `${path}.amount`) };
+    }
+    case "release": {
+      const o = read("earmarkId", "amount");
+      return { kind, earmarkId: id("earmark", o.earmarkId, `${path}.earmarkId`), amount: positiveMinor(o.amount, `${path}.amount`) };
+    }
+    case "overpay": {
+      const o = read("debtId", "monthly", "from", "lump", "lumpDate");
+      const monthly = nonNegativeMinor(o.monthly, `${path}.monthly`);
+      const lump = nonNegativeMinor(o.lump, `${path}.lump`);
+      const lumpDate = optionalDate(o.lumpDate, `${path}.lumpDate`);
+      if (monthly === 0 && lump === 0) fail(path, "needs a monthly amount or a lump sum");
+      if (lump > 0 !== (lumpDate !== null)) fail(`${path}.lumpDate`, "goes with a lump sum");
+      return { kind, debtId: id("liability", o.debtId, `${path}.debtId`), monthly, from: date(o.from, `${path}.from`), lump, lumpDate };
+    }
+    case "refinance": {
+      const o = read("debtId", "from", "rate", "termMonths", "fee", "feeAdded");
+      return { kind, debtId: id("liability", o.debtId, `${path}.debtId`), from: date(o.from, `${path}.from`), rate: percentText(o.rate, `${path}.rate`), termMonths: o.termMonths === null ? null : integer(o.termMonths, `${path}.termMonths`, 1, 600), fee: nonNegativeMinor(o.fee, `${path}.fee`), feeAdded: bool(o.feeAdded, `${path}.feeAdded`) };
+    }
+    case "loan-rate": {
+      const o = read("debtId", "from", "rate");
+      return { kind, debtId: id("liability", o.debtId, `${path}.debtId`), from: date(o.from, `${path}.from`), rate: percentText(o.rate, `${path}.rate`) };
+    }
+    case "invest": {
+      const o = read("monthly", "lump", "from", "annualReturn");
+      const monthly = nonNegativeMinor(o.monthly, `${path}.monthly`);
+      const lump = nonNegativeMinor(o.lump, `${path}.lump`);
+      if (monthly === 0 && lump === 0) fail(path, "needs a monthly amount or a lump sum");
+      return { kind, monthly, lump, from: date(o.from, `${path}.from`), annualReturn: returnText(o.annualReturn, `${path}.annualReturn`) };
+    }
+  }
+}
+
+function yearMonth(value: unknown, path: string): string {
+  if (typeof value !== "string" || !YEAR_MONTH.test(value)) fail(path, "expected a month");
+  return value;
+}
+
+function scenarioOutcome(value: unknown, path: string): ScenarioOutcome {
+  const o = object(value, path, ["closings", "totalIn", "totalOut", "lowest", "lowestMonth", "firstShortfall", "endToday", "goalsStillNeeded", "loanInterest", "loanCharges", "loanBalanceAtEnd", "loanPayoff", "invested"]);
+  const closings = array(o.closings, `${path}.closings`, MAX_HORIZON_MONTHS + 1).map((v, i) => minor(v, `${path}.closings[${i}]`));
+  if (closings.length === 0) fail(`${path}.closings`, "needs at least one month");
+  return {
+    closings,
+    totalIn: nonNegativeMinor(o.totalIn, `${path}.totalIn`),
+    totalOut: nonNegativeMinor(o.totalOut, `${path}.totalOut`),
+    lowest: minor(o.lowest, `${path}.lowest`),
+    lowestMonth: yearMonth(o.lowestMonth, `${path}.lowestMonth`),
+    firstShortfall: o.firstShortfall === null ? null : yearMonth(o.firstShortfall, `${path}.firstShortfall`),
+    endToday: optionalMinor(o.endToday, `${path}.endToday`),
+    goalsStillNeeded: nonNegativeMinor(o.goalsStillNeeded, `${path}.goalsStillNeeded`),
+    loanInterest: optionalNonNegativeMinor(o.loanInterest, `${path}.loanInterest`),
+    loanCharges: nonNegativeMinor(o.loanCharges, `${path}.loanCharges`),
+    loanBalanceAtEnd: optionalNonNegativeMinor(o.loanBalanceAtEnd, `${path}.loanBalanceAtEnd`),
+    loanPayoff: optionalDate(o.loanPayoff, `${path}.loanPayoff`),
+    invested: nonNegativeMinor(o.invested, `${path}.invested`),
+  };
+}
+
+function scenarioVersion(value: unknown, path: string, expected: number): ScenarioVersion {
+  const o = object(value, path, ["version", "savedAt", "note", "changes", "packs", "basis", "plan", "outcome"]);
+  const b = object(o.basis, `${path}.basis`, ["date", "startingCash", "currency", "horizonMonths"]);
+  const version = integer(o.version, `${path}.version`, 1, Number.MAX_SAFE_INTEGER);
+  if (version <= expected) fail(`${path}.version`, "versions must be in order");
+  return {
+    version,
+    savedAt: instant(o.savedAt, `${path}.savedAt`),
+    note: plainNote(o.note, `${path}.note`),
+    changes: array(o.changes, `${path}.changes`, MAX_SCENARIO_CHANGES).map((c, i) => scenarioChange(c, `${path}.changes[${i}]`)),
+    packs: array(o.packs, `${path}.packs`, MAX_PACKS).map((v, i) => {
+      const q = object(v, `${path}.packs[${i}]`, ["packKey", "name", "version"]);
+      return { packKey: plainNote(q.packKey, `${path}.packs[${i}].packKey`, false), name: plainNote(q.name, `${path}.packs[${i}].name`, false), version: plainNote(q.version, `${path}.packs[${i}].version`, false) };
+    }),
+    basis: {
+      date: date(b.date, `${path}.basis.date`),
+      startingCash: minor(b.startingCash, `${path}.basis.startingCash`),
+      currency: currency(b.currency, `${path}.basis.currency`),
+      horizonMonths: integer(b.horizonMonths, `${path}.basis.horizonMonths`, MIN_HORIZON_MONTHS, MAX_HORIZON_MONTHS),
+    },
+    plan: scenarioOutcome(o.plan, `${path}.plan`),
+    outcome: scenarioOutcome(o.outcome, `${path}.outcome`),
+  };
+}
+
+function scenarioRecord(value: unknown, path: string): Scenario {
+  const o = object(value, path, ["id", "name", "status", "versions", "adoptedAt", "createdAt", "updatedAt"]);
+  let last = 0;
+  const versions = array(o.versions, `${path}.versions`, MAX_SCENARIO_VERSIONS).map((v, i) => {
+    const read = scenarioVersion(v, `${path}.versions[${i}]`, last);
+    last = read.version;
+    return read;
+  });
+  if (versions.length === 0) fail(`${path}.versions`, "needs at least one version");
+  return {
+    id: id("scenario", o.id, `${path}.id`),
+    name: plainNote(o.name, `${path}.name`, false),
+    status: oneOf<ScenarioStatus>(o.status, `${path}.status`, SCENARIO_STATUSES),
+    versions,
+    adoptedAt: o.adoptedAt === null ? null : instant(o.adoptedAt, `${path}.adoptedAt`),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+    updatedAt: instant(o.updatedAt, `${path}.updatedAt`),
+  };
+}
+
+function packRow(value: unknown, path: string): PackRow {
+  const o = object(value, path, ["rowKey", "scenario", "measure", "value", "unit", "currency", "place", "from", "until", "type", "valueBasis", "source", "reference", "sourceDate", "notes"]);
+  const amount = text(o.value, `${path}.value`, 20);
+  if (!PACK_VALUE_TEXT.test(amount)) fail(`${path}.value`, "expected an exact number");
+  const from = optionalDate(o.from, `${path}.from`);
+  const until = optionalDate(o.until, `${path}.until`);
+  if (from && until && until < from) fail(`${path}.until`, "is before the start");
+  return {
+    rowKey: text(o.rowKey, `${path}.rowKey`, 80),
+    scenario: text(o.scenario, `${path}.scenario`, 80),
+    measure: oneOf<PackMeasure>(o.measure, `${path}.measure`, PACK_MEASURES),
+    value: amount,
+    unit: text(o.unit, `${path}.unit`, 80, true),
+    currency: o.currency === null ? null : currency(o.currency, `${path}.currency`),
+    place: text(o.place, `${path}.place`, 80, true),
+    from,
+    until,
+    type: oneOf<PackRowType>(o.type, `${path}.type`, PACK_ROW_TYPES),
+    valueBasis: oneOf<PackValueBasis>(o.valueBasis, `${path}.valueBasis`, PACK_VALUE_BASES),
+    source: text(o.source, `${path}.source`, NOTE_MAX_LENGTH, true),
+    reference: text(o.reference, `${path}.reference`, 500, true),
+    sourceDate: optionalDate(o.sourceDate, `${path}.sourceDate`),
+    notes: text(o.notes, `${path}.notes`, 500, true),
+  };
+}
+
+function assumptionPack(value: unknown, path: string): AssumptionPack {
+  const o = object(value, path, ["id", "packKey", "name", "version", "fileName", "importedAt", "enabled", "rows"]);
+  const rows = array(o.rows, `${path}.rows`, MAX_PACK_ROWS).map((r, i) => packRow(r, `${path}.rows[${i}]`));
+  if (rows.length === 0) fail(`${path}.rows`, "needs at least one row");
+  if (new Set(rows.map((r) => r.rowKey)).size !== rows.length) fail(`${path}.rows`, "each row needs its own ID");
+  return {
+    id: id("assumptionPack", o.id, `${path}.id`),
+    packKey: plainNote(o.packKey, `${path}.packKey`, false),
+    name: plainNote(o.name, `${path}.name`, false),
+    version: plainNote(o.version, `${path}.version`, false),
+    fileName: text(o.fileName, `${path}.fileName`, FILE_NAME_MAX_LENGTH),
+    importedAt: instant(o.importedAt, `${path}.importedAt`),
+    enabled: bool(o.enabled, `${path}.enabled`),
+    rows,
+  };
+}
+
+function decisionRecord(value: unknown, path: string): Decision {
+  const o = object(value, path, ["id", "date", "title", "options", "decision", "choice", "reason", "uncertainties", "action", "reviewDate", "result", "createdAt", "updatedAt"]);
+  const long = (v: unknown, key: string) => {
+    const t = text(v, `${path}.${key}`, DECISION_TEXT_MAX, true);
+    if (LONG_NUMBER.test(t)) fail(`${path}.${key}`, "must not contain account or phone numbers");
+    return t;
+  };
+  const options = array(o.options, `${path}.options`, 20).map((v, i) => plainNote(v, `${path}.options[${i}]`, false));
+  const decision = oneOf<DecisionOutcome>(o.decision, `${path}.decision`, DECISION_OUTCOMES);
+  const choice = o.choice === null ? null : plainNote(o.choice, `${path}.choice`, false);
+  if (choice !== null && (!options.includes(choice) || decision === "deferred" || decision === "rejected")) fail(`${path}.choice`, "must be one of the options, and only when one was chosen");
+  return {
+    id: id("decision", o.id, `${path}.id`),
+    date: date(o.date, `${path}.date`),
+    title: plainNote(o.title, `${path}.title`, false),
+    options,
+    decision,
+    choice,
+    reason: long(o.reason, "reason"),
+    uncertainties: long(o.uncertainties, "uncertainties"),
+    action: long(o.action, "action"),
+    reviewDate: optionalDate(o.reviewDate, `${path}.reviewDate`),
+    result: long(o.result, "result"),
+    createdAt: instant(o.createdAt, `${path}.createdAt`),
+    updatedAt: instant(o.updatedAt, `${path}.updatedAt`),
+  };
+}
+
+function planSnapshot(value: unknown, path: string): PlanSnapshot {
+  const o = object(value, path, ["id", "takenAt", "reason", "planning", "goals", "milestones", "allocations", "plannedItems", "earmarks"]);
+  return {
+    id: id("planSnapshot", o.id, `${path}.id`),
+    takenAt: instant(o.takenAt, `${path}.takenAt`),
+    reason: plainNote(o.reason, `${path}.reason`),
+    planning: planningSettings(o.planning, `${path}.planning`),
+    goals: array(o.goals, `${path}.goals`, MAX_GOALS).map((g, i) => goalRecord(g, `${path}.goals[${i}]`)),
+    milestones: array(o.milestones, `${path}.milestones`, MAX_MILESTONES).map((m, i) => milestoneRecord(m, `${path}.milestones[${i}]`)),
+    allocations: array(o.allocations, `${path}.allocations`, MAX_ALLOCATIONS).map((a, i) => allocationRecord(a, `${path}.allocations[${i}]`)),
+    plannedItems: array(o.plannedItems, `${path}.plannedItems`, MAX_PLANNED_ITEMS).map((p, i) => plannedItemRecord(p, `${path}.plannedItems[${i}]`)),
+    earmarks: array(o.earmarks, `${path}.earmarks`, MAX_EARMARKS).map((e, i) => earmarkRecord(e, `${path}.earmarks[${i}]`)),
+  };
+}
+
 export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
   const o = object(value, "workspace", [
     "schema",
@@ -1669,6 +1968,10 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     "milestones",
     "allocations",
     "plannedItems",
+    "scenarios",
+    "assumptionPacks",
+    "decisions",
+    "planSnapshots",
     "audit",
   ]);
   if (o.schema !== WORKSPACE_SCHEMA) fail("workspace.schema", "not a Household Finance workspace");
@@ -1726,6 +2029,15 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
   unique(milestones, "workspace.milestones");
   unique(allocations, "workspace.allocations");
   unique(plannedItems, "workspace.plannedItems");
+  const scenarios = array(o.scenarios, "workspace.scenarios", MAX_SCENARIOS).map((s, i) => scenarioRecord(s, `workspace.scenarios[${i}]`));
+  const assumptionPacks = array(o.assumptionPacks, "workspace.assumptionPacks", MAX_PACKS).map((p, i) => assumptionPack(p, `workspace.assumptionPacks[${i}]`));
+  const decisions = array(o.decisions, "workspace.decisions", MAX_DECISIONS).map((d, i) => decisionRecord(d, `workspace.decisions[${i}]`));
+  const planSnapshots = array(o.planSnapshots, "workspace.planSnapshots", MAX_PLAN_SNAPSHOTS).map((p, i) => planSnapshot(p, `workspace.planSnapshots[${i}]`));
+  unique(scenarios, "workspace.scenarios");
+  unique(assumptionPacks, "workspace.assumptionPacks");
+  unique(decisions, "workspace.decisions");
+  unique(planSnapshots, "workspace.planSnapshots");
+  if (new Set(assumptionPacks.map((p) => `${p.packKey}|${p.version}`)).size !== assumptionPacks.length) fail("workspace.assumptionPacks", "the same pack version is recorded twice");
   const result = {
     schema: WORKSPACE_SCHEMA,
     schemaVersion: CURRENT_SCHEMA_VERSION,
@@ -1762,6 +2074,10 @@ export function validateWorkspaceDocument(value: unknown): WorkspaceDocument {
     milestones,
     allocations,
     plannedItems,
+    scenarios,
+    assumptionPacks,
+    decisions,
+    planSnapshots,
     audit,
   } satisfies WorkspaceDocument;
   checkRelations(result);

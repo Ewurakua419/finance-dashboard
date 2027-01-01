@@ -243,12 +243,17 @@ function coveredTo(parts: readonly FlowPart[], reconciliations: readonly Stateme
   return map;
 }
 
+/** How far each account's statements reach, ignoring rows typed by hand (by account id). */
+export function statementEnds(parts: readonly FlowPart[], reconciliations: readonly StatementReconciliation[]): ReadonlyMap<string, LocalDate> {
+  return coveredTo(parts, reconciliations, true);
+}
+
 function view(
   rows: readonly Row[],
   base: Omit<SeriesView, "occurrences" | "latest" | "previousAmount" | "typical" | "low" | "high" | "variable" | "expectedNext" | "annualised" | "category" | "coveredTo" | "statementsTo" | "flags" | "notes" | "frequency" | "frequencySource">,
   ownFrequency: Frequency | null,
   covered: Map<string, LocalDate>,
-  statements: Map<string, LocalDate>,
+  statements: ReadonlyMap<string, LocalDate>,
   options: RecurringOptions,
 ): SeriesView {
   const occurrences: Occurrence[] = rows.map((r) => ({ id: r.part.transaction.id, date: r.part.date, amount: r.magnitude, description: r.part.transaction.description }));
@@ -327,7 +332,7 @@ function view(
 export function regularPayments(doc: WorkspaceDocument, parts: readonly FlowPart[], options: RecurringOptions): SeriesView[] {
   const rows = candidateRows(parts);
   const covered = coveredTo(parts, options.reconciliations);
-  const statements = coveredTo(parts, options.reconciliations, true);
+  const statements = statementEnds(parts, options.reconciliations);
   const claimed = new Set<string>();
   const out: SeriesView[] = [];
   for (const s of doc.recurring) {

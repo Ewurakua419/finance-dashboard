@@ -19,7 +19,7 @@ export interface ReleaseInfo {
 
 export const RELEASE: ReleaseInfo = {
   version: process.env.NEXT_PUBLIC_APP_VERSION ?? "0.0.0-dev",
-  phase: "Phase 3 — PDF statements, scanned pages and card summaries",
+  phase: "Phase 9 — scenarios, assumption packs and decisions",
   status: "TEST_ONLY",
   blockingReasons: [
     "The security release gates S-01 to S-08 have not been run on Windows 11 Edge and Chrome.",

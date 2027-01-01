@@ -65,7 +65,6 @@ const ends = (r: Raw) => must(r.plannedItems.find((p) => p.amount === 0));
 describe("version 8 workspace", () => {
   it("has assumptions, a child, goals, milestones, allocations and planned items, and is accepted exactly as saved", () => {
     expect(v8.schemaVersion).toBe(CURRENT_SCHEMA_VERSION);
-    expect(CURRENT_SCHEMA_VERSION).toBe(8);
     expect(validateWorkspaceDocument(clone(v8))).toEqual(clone(v8));
     expect([v8.children.length, v8.goals.length, v8.milestones.length, v8.allocations.length, v8.plannedItems.length]).toEqual([1, 2, 2, 2, 2]);
     expect(v8.audit.some((a) => a.action === "plan.saved")).toBe(true);
@@ -147,6 +146,6 @@ describe("migrating version 7 to version 8", () => {
     back.audit = (back.audit as Json[]).filter((a) => a.action !== "plan.saved" && a.action !== "plan.removed");
     const migrated = migrateToCurrent(back);
     expect(migrated).toMatchObject({ fromVersion: 7, migrated: true });
-    expect(validateWorkspaceDocument(migrated.document)).toMatchObject({ schemaVersion: 8, children: [], goals: [], planning: { inflationRate: null } });
+    expect(validateWorkspaceDocument(migrated.document)).toMatchObject({ schemaVersion: CURRENT_SCHEMA_VERSION, children: [], goals: [], planning: { inflationRate: null } });
   });
 });

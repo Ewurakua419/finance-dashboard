@@ -18,7 +18,8 @@ import { ATTENTION_TEXT, budgetsVsActual, givingReport, needsAttention as rowsNe
 import type { WorkspaceDocument } from "@/lib/workspace/schema";
 import { dataRange, monthlyReport } from "@/lib/cashflow";
 import { positionAt, positionContext } from "@/lib/holdings";
-import { forwardCashFlow, planningPatterns, planOverview } from "@/lib/planning";
+import { forwardCashFlow, planningPatterns, planOverview, startingCashOn } from "@/lib/planning";
+import { isReviewDue } from "@/components/scenarios/working";
 import { fmt, useFlow } from "@/components/cashflow/common";
 import { MonthlyCards } from "@/components/cashflow/UseOfIncomeTab";
 import { useSession, useSessionController } from "@/components/session/SessionProvider";
@@ -398,12 +399,11 @@ function PlansCard({ doc }: { doc: WorkspaceDocument }) {
   const figures = useMemo(() => {
     const today = localToday();
     const overview = planOverview(doc, today);
-    const p = positionAt(doc, today, positionContext(doc, today));
-    const start = p.cash.shortfall !== null ? -p.cash.shortfall : (p.cash.uncommitted ?? 0);
-    const forecast = forwardCashFlow(doc, { today, startingCash: start, series: flow.series, parts: flow.parts, patterns: planningPatterns(doc, flow, today), overview });
+    const forecast = forwardCashFlow(doc, { today, startingCash: startingCashOn(doc, today).amount, series: flow.series, parts: flow.parts, reconciliations: flow.reconciliations, patterns: planningPatterns(doc, flow, today), overview });
     return { overview, forecast };
   }, [doc, flow]);
-  if (doc.goals.length + doc.plannedItems.length + doc.milestones.length === 0) return null;
+  const reviews = doc.decisions.filter(isReviewDue).length;
+  if (doc.goals.length + doc.plannedItems.length + doc.milestones.length + reviews === 0) return null;
   const { overview, forecast } = figures;
   const c = overview.currency;
   return (
@@ -416,8 +416,14 @@ function PlansCard({ doc }: { doc: WorkspaceDocument }) {
         <Tile testId="overview-forecast-shortfall" label="First month below zero" value={forecast.firstShortfall ? formatMonthLabel(`${forecast.firstShortfall}-01` as LocalDate) : "None"} />
       </div>
       <p>
-        <Link href="/plans/">Children and goals</Link> · <Link href="/plans/#forecast">Forward cash flow</Link> · <Link href="/plans/#assumptions">Assumptions</Link>
+        <Link href="/plans/">Children and goals</Link> · <Link href="/plans/#forecast">Forward cash flow</Link> · <Link href="/plans/#assumptions">Assumptions</Link> ·{" "}
+        <Link href="/scenarios/">Compare decisions</Link>
       </p>
+      {reviews > 0 && (
+        <p className="callout" data-testid="overview-decisions-due">
+          {plural(reviews, "decision")} to look at again. <Link href="/scenarios/#decisions">See {reviews === 1 ? "it" : "them"}</Link>.
+        </p>
+      )}
     </section>
   );
 }

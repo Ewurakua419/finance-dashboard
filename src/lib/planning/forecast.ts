@@ -17,23 +17,23 @@
  * money set aside, as in Assets & debts).
  *
  * The first row is the rest of the current month, with everyday spending
- * pro-rated by the days left. It also holds confirmed payments and income due
+ * pro-rated by the days left. It also holds planned items, and confirmed payments and income, due
  * after the account's last statement, up to and including today: the starting
  * balance doesn't include them yet. They drop out once a statement covers
  * their date. Nothing here is a prediction: every figure
  * comes from the owner's entries, confirmed payments and history.
  */
 import { addDays, addMonths, daysBetween, daysInMonth, endOfMonth, formatUkDate, monthKey, startOfMonth, toParts, type LocalDate } from "../dates";
-import { normalOf, spendingPatterns, typeSpending, type PatternReport, type SeriesView, type FlowPart, type FlowRole } from "../cashflow";
+import { normalOf, spendingPatterns, statementEnds, typeSpending, type PatternReport, type SeriesView, type FlowPart, type FlowRole } from "../cashflow";
 import type { StatementReconciliation } from "../reconcile";
 import { numberCell, textCell, writeCsv, type CsvCell } from "../csv/write";
-import { effectiveValuations, schedule } from "../holdings";
-import { money, toDecimalString, type CurrencyCode } from "../money";
+import { effectiveValuations, positionAt, positionContext, schedule, type PositionContext, type ScheduleOptions } from "../holdings";
+import { formatMoney, money, toDecimalString, type CurrencyCode } from "../money";
 import type { Flexibility, Frequency, PlanFrequency, PlannedItem, PlanningSettings, WorkspaceDocument } from "../workspace/schema";
 import { convertOn, planOverview, type PlanOverview } from "./goals";
 import { futureCost, inTodaysMoney } from "./inflation";
 
-export type LineKind = "regular" | "mortgage" | "everyday" | "planned" | "goal-saving" | "goal-payment" | "unlinked-milestone";
+export type LineKind = "regular" | "mortgage" | "everyday" | "planned" | "goal-saving" | "goal-payment" | "unlinked-milestone" | "scenario";
 
 export const LINE_KIND_LABELS: Record<LineKind, string> = {
   regular: "Confirmed regular payment",
@@ -43,6 +43,7 @@ export const LINE_KIND_LABELS: Record<LineKind, string> = {
   "goal-saving": "Saving towards a goal",
   "goal-payment": "Goal payment not covered by its funds",
   "unlinked-milestone": "Milestone not linked to a goal",
+  scenario: "Scenario change",
 };
 
 /** Added to a line that was due by today but isn't in the statements the starting cash comes from. */
@@ -50,6 +51,9 @@ export const DUE_LABEL = "due, not yet in your statements";
 
 /** Statements older than this get a warning: everyday spending since then isn't in the forecast. */
 const OLD_STATEMENT_DAYS = 31;
+
+/** After a schedule stops, the next regular payment is at least this long after the last scheduled one (they can fall on slightly different days). */
+const PAYMENT_GAP_DAYS = 14;
 
 export interface ForecastLine {
   readonly date: LocalDate;
@@ -122,16 +126,43 @@ export interface Forecast {
   readonly warnings: readonly string[];
 }
 
+/** A percentage change between two dates (until null: for good). */
+export interface PercentChange {
+  readonly percent: number;
+  readonly from: LocalDate;
+  readonly until: LocalDate | null;
+}
+
+/** What a scenario (PRD §12) changes that isn't a plan record. Nothing here is ever saved to the plan. */
+export interface ForecastAdjustments {
+  /** Regular income: one payment, or all of it when seriesId is null. */
+  readonly income: readonly (PercentChange & { readonly seriesId: string | null })[];
+  readonly everyday: readonly PercentChange[];
+  /** Extra payments, refinancing or a different rate, by debt. */
+  readonly loans: ReadonlyMap<string, LoanChanges>;
+  /** Planned items the scenario adds or changes: their dates up to today are left out. Added income isn't scaled by `income`. */
+  readonly fromTomorrow: ReadonlySet<string>;
+  readonly added: ReadonlySet<string>;
+  /** Cash movements after today that have no record of their own. */
+  readonly lines: readonly { readonly date: LocalDate; readonly name: string; readonly amount: number }[];
+}
+export type LoanChanges = Pick<ScheduleOptions, "extraMonthly" | "lumpSums" | "refinance" | "rateFrom">;
+
+const scaled = (amount: number, date: LocalDate, changes: readonly PercentChange[]): number =>
+  Math.round(changes.filter((c) => date >= c.from && (c.until === null || date <= c.until)).reduce((n, c) => (n * (100 + c.percent)) / 100, amount));
+
 export interface ForecastInput {
   readonly today: LocalDate;
   /** Uncommitted cash today, in the reporting currency. */
   readonly startingCash: number;
   readonly series: readonly SeriesView[];
   readonly parts: readonly FlowPart[];
+  readonly reconciliations: readonly StatementReconciliation[];
   /** The normal-month reports for the owner's months and method, or empty when not chosen. */
   readonly patterns: readonly PatternReport[];
   readonly settings?: PlanningSettings;
   readonly overview?: PlanOverview;
+  readonly adjust?: ForecastAdjustments;
 }
 
 const DAY_STEP: Partial<Record<Frequency, number>> = { weekly: 7, fortnightly: 14, "four-weekly": 28 };
@@ -156,8 +187,24 @@ function seriesRole(s: SeriesView, roles: ReadonlyMap<string, FlowRole>): FlowRo
   return s.latest ? (roles.get(s.latest.id) ?? null) : null;
 }
 
+/** The latest date a current account's statements reach (or a savings account's, when no current account has statements). */
+function latestCashStatement(doc: WorkspaceDocument, ends: ReadonlyMap<string, LocalDate>): LocalDate | null {
+  for (const type of ["current", "savings"] as const) {
+    const dates = doc.accounts.filter((a) => a.type === type).flatMap((a) => ends.get(a.id) ?? []);
+    if (dates.length > 0) return dates.sort().at(-1) ?? null;
+  }
+  return null;
+}
+
+/** Starting cash for a forecast: uncommitted cash today (negative when more is set aside than is held). */
+export function startingCashOn(doc: WorkspaceDocument, today: LocalDate, context: PositionContext = positionContext(doc, today)): { readonly amount: number; readonly missing: number; readonly short: boolean } {
+  const { cash } = positionAt(doc, today, context);
+  return { amount: cash.shortfall !== null ? -cash.shortfall : (cash.uncommitted ?? 0), missing: cash.missing.length, short: cash.shortfall !== null };
+}
+
 export function forwardCashFlow(doc: WorkspaceDocument, input: ForecastInput): Forecast {
   const settings = input.settings ?? doc.planning;
+  const adjust = input.adjust;
   const currency = doc.household.reportingCurrency;
   const today = input.today;
   const end = endOfMonth(addMonths(today, settings.horizonMonths));
@@ -182,6 +229,17 @@ export function forwardCashFlow(doc: WorkspaceDocument, input: ForecastInput): F
 
   // Mortgage and loan payments from their schedules, for linked series.
   const linkedDebt = new Map(doc.liabilities.filter((l) => l.terms?.paymentSeriesId).map((l) => [l.terms?.paymentSeriesId as string, l]));
+
+  // A loan that is paid off ends its regular payment: nothing is due after the payoff date.
+  for (const [seriesId, debt] of linkedDebt) {
+    const { payoffDate } = schedule(debt, effectiveValuations(doc, debt.id), { until: end, today });
+    if (payoffDate === null || payoffDate > today) continue;
+    const stop = addDays(payoffDate, 1);
+    const prev = replaced.get(seriesId);
+    if (!prev || stop < prev) replaced.set(seriesId, stop);
+    const name = input.series.find((s) => s.seriesId === seriesId && s.status === "confirmed")?.name;
+    if (name) warnings.push(`"${debt.nickname}" was paid off by ${formatUkDate(payoffDate)}, from its balance or schedule, so "${name}" isn't counted after that. If it isn't paid off, update its balance in Assets & debts.`);
+  }
 
   // ── Confirmed regular payments ──
   const counted = input.series.filter((s) => s.status === "confirmed");
@@ -220,36 +278,49 @@ export function forwardCashFlow(doc: WorkspaceDocument, input: ForecastInput): F
       }
     }
     const debt = s.seriesId ? linkedDebt.get(s.seriesId) : undefined;
+    let regularAfter = today;
     if (debt) {
-      const sched = schedule(debt, effectiveValuations(doc, debt.id), { until: end, today });
+      const sched = schedule(debt, effectiveValuations(doc, debt.id), { until: end, today, ...adjust?.loans.get(debt.id) });
       const rows = sched.rows.filter((r) => r.date > today && r.date <= end && (!stopAt || r.date < stopAt));
       if (rows.length > 0) {
         for (const r of rows) {
-          const amount = convert(r.payment + r.feesPaid, debt.currency);
+          const amount = convert(r.payment + r.overpayment + r.feesPaid, debt.currency);
           if (amount !== null && amount !== 0) add({ date: r.date, name: s.name, kind: "mortgage", amount: -amount, flexibility: "essential", sourceId: debt.id });
         }
-        continue;
+        if (sched.balanceDueAtEnd !== null) warnings.push(`"${debt.nickname}": ${formatMoney(money(sched.balanceDueAtEnd, debt.currency))} is still owed when its term ends on ${formatUkDate((rows.at(-1) as (typeof rows)[number]).date)}. Repaying it isn't in the forecast: add it as a planned cost if you'll pay it from this cash.`);
+        if (!sched.stoppedReason) continue;
+        // The schedule stops part-way (e.g. no rate after a fix ends): the payments don't, so the regular payment carries on.
+        const last = (rows.at(-1) as (typeof rows)[number]).date;
+        regularAfter = addDays(last, PAYMENT_GAP_DAYS);
       }
-      if (sched.stoppedReason) warnings.push(`"${debt.nickname}": ${sched.stoppedReason} Its regular payment is used instead.`);
+      if (sched.stoppedReason) warnings.push(`"${debt.nickname}": ${sched.stoppedReason} Its regular payment is used instead${rows.length > 0 ? " from then on" : ""}.`);
     }
-    for (const date of datesFrom(s.latest.date, s.frequency, today, end)) {
+    for (const date of datesFrom(s.latest.date, s.frequency, regularAfter, end)) {
       if (stopAt && date >= stopAt) break;
-      const amount = convert(s.typical, s.currency);
+      const changed = s.direction === "in" && adjust ? scaled(s.typical, date, adjust.income.filter((x) => x.seriesId === null || x.seriesId === s.seriesId)) : s.typical;
+      const amount = convert(changed, s.currency);
       if (amount === null) break;
+      if (amount === 0) continue;
       add({ date, name: s.name, kind: "regular", amount: s.direction === "in" ? amount : -amount, flexibility: s.direction === "in" ? null : s.essential ? "essential" : "flexible", sourceId: s.seriesId });
     }
   }
   if (oldest !== null && daysBetween(oldest, today) > OLD_STATEMENT_DAYS) warnings.push(`Some statements end on ${formatUkDate(oldest)}. Regular payments and income due since then are counted, but everyday spending since then isn't. Import newer statements for a closer starting figure.`);
 
   // ── Planned items ──
+  // Like regular payments, those dated since the last statement and by today aren't in the starting cash yet.
+  const cashEnd = latestCashStatement(doc, statementEnds(input.parts, input.reconciliations));
+  const plannedAfter = cashEnd === null ? addDays(today, -1) : cashEnd < today ? cashEnd : today;
   for (const p of doc.plannedItems) {
     if (p.amount === 0) continue;
     // One that takes over a regular payment also takes over its dates since the last statement.
-    const after = (p.replacesSeriesId ? statementEnd.get(p.replacesSeriesId) : undefined) ?? today;
+    const after = adjust?.fromTomorrow.has(p.id) ? today : ((p.replacesSeriesId ? statementEnd.get(p.replacesSeriesId) : undefined) ?? plannedAfter);
+    // A change to regular income also applies to planned repeating income, e.g. a new salary that replaces the old one.
+    const incomeChanges = p.direction === "in" && p.frequency !== "once" && !adjust?.added.has(p.id) ? (adjust?.income.filter((x) => x.seriesId === null || x.seriesId === p.replacesSeriesId) ?? []) : [];
     for (const date of datesFrom(p.start, p.frequency, after, p.end !== null && p.end < end ? p.end : end, true)) {
       const grown = futureCost(p.amount, p.priceDate, date, p.inflation, settings, p.priceBasis);
-      const amount = convert(grown, p.currency);
+      const amount = convert(date > today ? scaled(grown, date, incomeChanges) : grown, p.currency);
       if (amount === null) break;
+      if (amount === 0) continue;
       add({ date, name: p.name, kind: "planned", amount: p.direction === "in" ? amount : -amount, flexibility: p.direction === "in" ? null : p.flexibility, sourceId: p.id });
     }
   }
@@ -277,6 +348,10 @@ export function forwardCashFlow(doc: WorkspaceDocument, input: ForecastInput): F
       const amount = convert(p.amount, u.milestone.currency);
       if (amount !== null) add({ date: p.date, name: p.name, kind: "unlinked-milestone", amount: -amount, flexibility: "essential", sourceId: u.milestone.id });
     }
+  }
+
+  for (const x of adjust?.lines ?? []) {
+    if (x.date > today && x.date <= end && x.amount !== 0) add({ date: x.date, name: x.name, kind: "scenario", amount: x.amount, flexibility: null, sourceId: null });
   }
 
   // ── Everyday spending (normal month) ──
@@ -348,7 +423,7 @@ export function forwardCashFlow(doc: WorkspaceDocument, input: ForecastInput): F
       const share = partial ? (days - toParts(today).day) / days : 1;
       const mid = addDays(first, 14);
       const grown = futureCost(everydayMonthly as number, today, mid > today ? mid : today, { mode: "household", rate: null }, settings, "today");
-      const amount = Math.round(grown * share);
+      const amount = scaled(Math.round(grown * share), from > mid ? from : mid, adjust?.everyday ?? []);
       if (amount > 0) monthLines.push({ date: to, name: "Everyday spending", kind: "everyday", amount: -amount, flexibility: null, sourceId: null, due: false });
     }
     const inflows = monthLines.filter((l) => l.amount > 0).reduce((n, l) => n + l.amount, 0);
